@@ -167,8 +167,9 @@ export async function runDaemon(options = {}) {
   let attachedPid;
   const restartApp = isWin ? async () => {
     const pid = attachedPid;
-    const procs = await listProcesses();
-    if (!winTarget || !pid || procs.length !== 1 || procs[0].pid !== pid || !procs[0].hasCdp) return false;
+    // The Windows package also starts a windowless helper without a port.
+    const attached = (await listProcesses()).filter(proc => proc.hasCdp);
+    if (!winTarget || !pid || attached.length !== 1 || attached[0].pid !== pid) return false;
     return relaunchWindowsCodexProcess(pid, winTarget, cdpPort, {gracefulOnly:true, graceTimeoutMs:12000});
   } : undefined;
   const mountOnce = await createSidebarMounter({ restartApp, antigravity, home: options.home, app: macAppPath ?? options.app, watch: true, cache: true, updates: options.updates });
