@@ -87,7 +87,9 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
     .ptdir svg{display:block;flex:none}
     .ptdir button{display:flex;align-items:center;gap:8px;color:inherit;font:inherit;border:1px solid transparent;border-radius:8px;background:transparent;text-align:left;transition:background .12s,border-color .12s}
     .ptdir button:hover{background:var(--raised)}
-    .ptdir .launch{width:calc(100% - 16px);margin:2px 8px;padding:6px 9px}
+    .ptdir .launch{width:28px;height:32px;justify-content:center;padding:0;margin:0;cursor:pointer;-webkit-app-region:no-drag}
+    .ptdir .launch[aria-expanded=true]{background:var(--raised)}
+    .ptdir .launch:is(:hover,[aria-expanded=true]) svg{color:var(--accent)}
     .ptdir .launch svg{color:var(--muted)}
     .ptdir .avatar{width:27px;height:27px;font-size:13px;font-weight:500;background:#008fa4;color:white}
     .ptdir .active .avatar{background:#455a64}
@@ -142,21 +144,26 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
     }
   }
   function mount() {
-    if (!data.quick) { sidebar.remove(); return; }
     const rail = document.querySelector('#app-shell-sidebar');
-    if (!rail || rail.clientWidth < 160) { sidebar.remove(); return; }
-    const footer = rail.querySelector('button[aria-haspopup="menu"]:has(path[stroke="var(--color-usage-meter-track)"])') ||
-      [...rail.querySelectorAll('button')].at(-1);
-    let target = footer;
-    while (target && target !== rail && target.parentElement !== rail) {
-      if (target.offsetHeight >= 34 && target.offsetHeight <= 96 &&
-          target.offsetWidth >= rail.clientWidth * .8 && getComputedStyle(target.parentElement).flexDirection === 'column'
-          && target.parentElement.offsetHeight > 220) {
-        if (sidebar.nextSibling !== target) target.before(sidebar);
+    if (!data.quick || !rail || rail.clientWidth < 190) { sidebar.remove(); return; }
+    const meter = rail.querySelector('button[aria-haspopup="menu"]:has(path[stroke="var(--color-usage-meter-track)"])');
+    // The native account button stays intact. Insert a compact sibling before
+    // the quota/settings group only when we recognise the horizontal footer.
+    let anchor = meter || [...rail.querySelectorAll('button')].at(-1);
+    while (anchor && anchor !== rail) {
+      const row = anchor.parentElement;
+      const profile = row?.firstElementChild;
+      if (row && profile && profile !== anchor && profile !== sidebar &&
+          row.offsetHeight >= 32 && row.offsetHeight <= 64 &&
+          row.offsetWidth >= rail.clientWidth * .8 && anchor.offsetWidth <= 110 &&
+          getComputedStyle(row).display === 'flex' && getComputedStyle(row).flexDirection === 'row' &&
+          row.getBoundingClientRect().bottom >= rail.getBoundingClientRect().bottom - 24) {
+        if (sidebar.nextSibling !== anchor) anchor.before(sidebar);
         return;
       }
-      target = target.parentElement;
+      anchor = row;
     }
+    sidebar.remove();
   }
   function identity(parent,row) {
     const line = node(parent,'div','line');
@@ -302,7 +309,8 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
   function drawQuick(current,title,add,manage,reload) {
     const launch=button(quick,'',()=>{
       const r=launch.getBoundingClientRect();
-      pop.style.left=Math.max(4,Math.min(r.left,innerWidth-328))+'px';
+      const left=sidebar.closest('#app-shell-sidebar')?.getBoundingClientRect().left ?? 0;
+      pop.style.left=Math.max(4,Math.min(left+8,innerWidth-328))+'px';
       const above=r.top>=Math.min(360,innerHeight/2);
       pop.style.bottom=above?Math.max(4,innerHeight-r.top+5)+'px':'auto';
       pop.style.top=above?'auto':(r.bottom+5)+'px';
@@ -310,8 +318,8 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
       updateTimes();
       pop.togglePopover();
     },'launch active');
-    if(current)compactProfile(launch,current);else node(launch,'span','grow',title);
-    icon(launch,'toggle',15);
+    launch.setAttribute('aria-label',title);
+    icon(launch,'toggle',17);
     launch.title=title;
     launch.setAttribute('aria-expanded',String(pop.matches(':popover-open')));
     pop.ontoggle=()=>launch.setAttribute('aria-expanded',String(pop.matches(':popover-open')));
