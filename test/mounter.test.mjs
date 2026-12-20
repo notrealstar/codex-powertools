@@ -25,6 +25,7 @@ test('createSidebarMounter probes lightly within cache TTL and reinjects on relo
         return [{ mounted: true, visible: true, upToDate }];
       }
       assert.equal(fn, installSidebar);
+      assert.equal(helpers.length, installSidebar.length - 1);
       assert.equal(helpers.at(-1), mountEntry);
       pageState = {
         instance: arg.instance,

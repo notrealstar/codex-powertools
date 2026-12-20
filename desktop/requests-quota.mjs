@@ -1,4 +1,4 @@
-export function installRecords(view, report, i18n) {
+export function installRecords(view, report, i18n, analytics = null) {
   const tr = (k, fallback, params) => (i18n ? i18n.t(k, params) : fallback);
   const intlLocale = () => i18n?.intlLocale || 'zh-CN';
   const $ = sel => view.querySelector(sel);
@@ -94,16 +94,67 @@ export function installRecords(view, report, i18n) {
           : tr('quota.remaining', '剩余 ' + percent + '%', { percent }),
         expired ? 'expired' : '')
       );
-      const bar = el('progress');
-      bar.max = 100;
-      bar.value = remaining;
-      bar.setAttribute('aria-label', tr('quota.remainingAria', title + '剩余比例', { title }));
+      const pace = (w.minutes === 10080 && !expired && analytics?.computeWeeklyPace)
+        ? analytics.computeWeeklyPace(w)
+        : null;
+      let barNode;
+      if (pace) {
+        barNode = el('div', null, 'quota-bar-wrap');
+        barNode.setAttribute('role', 'progressbar');
+        barNode.setAttribute('aria-valuemin', '0');
+        barNode.setAttribute('aria-valuemax', '100');
+        barNode.setAttribute('aria-valuenow', String(percent));
+        barNode.setAttribute('aria-label', tr('quota.remainingAria', title + '剩余比例', { title }));
+        const fill = el('div', null, 'quota-bar-fill');
+        fill.style.width = remaining + '%';
+        if (remaining <= 15) fill.style.background = '#ef6461';
+        else if (remaining <= 35) fill.style.background = '#d99326';
+        const tick = el('span', null, 'quota-pace-tick');
+        tick.style.left = pace.expectedLeftPct + '%';
+        const sign = pace.deltaPct > 0 ? '+' : '';
+        barNode.title = tr('quota.paceTooltip', `Day ${pace.dayIndex}/${pace.totalCycleDays} · Expected ~${pace.expectedLeftPct}% · Actual ${pace.leftPct}% (${sign}${pace.deltaPct}%)`, {
+          day: pace.dayIndex,
+          total: pace.totalCycleDays,
+          expected: pace.expectedLeftPct,
+          actual: pace.leftPct,
+          delta: `${sign}${pace.deltaPct}`
+        });
+        barNode.append(fill, tick);
+      } else {
+        barNode = el('progress');
+        barNode.max = 100;
+        barNode.value = remaining;
+        barNode.setAttribute('aria-label', tr('quota.remainingAria', title + '剩余比例', { title }));
+      }
       const resetText = w.resetsAt
         ? (expired
           ? tr('quota.expiredAt', '已过重置时间 · ' + fullDate(w.resetsAt*1000), { time: fullDate(w.resetsAt*1000) })
           : tr('quota.resetsAt', '重置于 ' + fullDate(w.resetsAt*1000), { time: fullDate(w.resetsAt*1000) }))
         : tr('quota.noResetTime', '未提供重置时间');
-      box.append(label,bar,el('time',resetText));
+      box.append(label, barNode, el('time', resetText));
+      if (pace && pace.status !== 'untouched') {
+        const paceRow = el('div', null, 'quota-pace-meta');
+        const sign = pace.deltaPct > 0 ? '+' : '';
+        const pillCls = pace.status === 'surplus' ? 'surplus'
+          : pace.status === 'fast' ? (pace.leftPct <= 15 ? 'critical' : 'fast')
+          : '';
+        const pillText = pace.status === 'early'
+          ? tr('quota.paceEarly', `Day ${pace.dayIndex}/${pace.totalCycleDays}`, { day: pace.dayIndex, total: pace.totalCycleDays })
+          : pace.status === 'surplus'
+            ? tr('quota.paceSurplus', `Surplus ${sign}${pace.deltaPct}%`, { delta: `${sign}${pace.deltaPct}` })
+            : pace.status === 'fast'
+              ? tr('quota.paceFast', `Burning fast ${sign}${pace.deltaPct}%`, { delta: `${sign}${pace.deltaPct}` })
+              : tr('quota.paceSteady', `On pace (${sign}${pace.deltaPct}%)`, { delta: `${sign}${pace.deltaPct}` });
+        paceRow.append(el('span', pillText, 'quota-pace-pill' + (pillCls ? ' ' + pillCls : '')));
+        const budgetText = pace.isFinalDay
+          ? tr('quota.paceFinalDay', `Final day · ${pace.leftPct}% left`, { left: pace.leftPct })
+          : tr('quota.paceDailyBudget', `~${pace.dailyBudgetPct}%/day`, { budget: pace.dailyBudgetPct });
+        const runText = (pace.status === 'fast' && pace.projectedDaysLeft != null && !pace.willLastUntilReset)
+          ? ' · ' + tr('quota.paceRunway', `~${pace.projectedDaysLeft}d left`, { days: pace.projectedDaysLeft })
+          : '';
+        paceRow.append(el('span', budgetText + runText));
+        box.append(paceRow);
+      }
       windows.append(box);
     }
   }

@@ -1,5 +1,5 @@
 // All injected functions are bundled from this repository by the local launcher.
-export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota, mountParticles, mountBuddy, installUpdateControls, installUpdateToast, installQuotaRing, installAgyMentions, installAccountPanel, installDirectory, mountEntry) {
+export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota, mountParticles, mountBuddy, installUpdateControls, installUpdateToast, installQuotaRing, installAgyMentions, installAccountPanel, installDirectory, createQuotaAnalytics, mountEntry) {
   const key = Symbol.for('codex-powertools.sidebar');
   const previous = window[key];
   if (!payload) {
@@ -703,6 +703,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       subscribe: () => () => {},
       dispose() {}
     };
+  const analytics = typeof createQuotaAnalytics === 'function' ? createQuotaAnalytics() : null;
   const accounts = installAccountPanel?.(view, i18n, liveQuota, close, payload.accountEnabled, () => {
     open();
     selectTab('accounts');
@@ -711,7 +712,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const directory = installDirectory?.(view, i18n, liveQuota, payload.directory, next => {
     if (!host.isConnected) open();
     selectTab(next);
-  }, accounts);
+  }, accounts, analytics);
   const ring = installQuotaRing(i18n);
   function syncRing() {
     const live = liveQuota.samples.find(sample => sample.limitId === 'codex');
@@ -767,7 +768,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   };
   const mergedReport = () => withLiveQuota(report);
   $('.search').prepend(glyph('M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0'));
-  const records = installRecords(view, mergedReport(), i18n);
+  const records = installRecords(view, mergedReport(), i18n, analytics);
   const agy = payload.agyAvailable && typeof installAgyMentions === 'function' ? installAgyMentions(i18n) : null;
   const appearance = installAppearance(view,payload.beamCss,mergedReport().quota,mountComposer,createProgram,state?.preview,payload.powerSliderCss,i18n,{ pixels: mountParticles, buddy: mountBuddy },menuRow,agy,payload.agyDetected);
   appearance.syncCodexMentions(payload.codexMentions);
@@ -859,6 +860,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     const merged = mergedReport();
     records.updateLimits?.(merged.limits);
     appearance.setQuota(merged.quota);
+    directory?.sync();
     if (tab === 'overview') records.quotaSnapshot(overviewReport().quota);
     if (tab === 'quota') records.quotas();
   });
@@ -949,6 +951,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const ringTimer = setInterval(syncRing, 15000);
   const api = {
     agy,
+    accountChannel: accounts?.channel,
     directory, syncAccount: result => accounts?.sync(result) ?? directory?.take(), syncCycle, syncUpdates, syncCodexMentions: appearance.syncCodexMentions,
     syncLocale: next => i18n.setHostLocale(next),
     instance: payload.instance,
@@ -977,6 +980,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       scrollTop: host.scrollTop, preview: appearance.previewState(), versionMode }),
     dispose() {
       directory?.dispose();
+      accounts?.dispose?.();
       api.agy?.dispose();
       observer.disconnect();
       navObserver.disconnect();
@@ -1006,7 +1010,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     open();
     host.scrollTop = state?.scrollTop ?? 0;
   }
-  return { mounted: entry.isConnected, cycle: syncCycle(payload.cycleResult), hidden: document.hidden, visible: entry.getBoundingClientRect().width > 0 };
+  return { mounted: entry.isConnected, accountAction: accounts?.sync(payload.accountState), cycle: syncCycle(payload.cycleResult), hidden: document.hidden, visible: entry.getBoundingClientRect().width > 0 };
 }
 
 // The daemon polls all windows. Only the foreground window should show the notice.

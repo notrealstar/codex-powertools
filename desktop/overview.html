@@ -239,11 +239,19 @@ button:disabled {cursor:default}
 .quota-group header {background:var(--raised)}
 .quota-windows {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:24px;padding:19px}
 .quota progress {height:6px;margin:10px 0}
+.quota-bar-wrap {position:relative;height:6px;margin:10px 0;border-radius:5px;background:var(--idle)}
+.quota-bar-fill {height:100%;border-radius:5px;background:var(--blue);transition:width .25s ease}
+.quota-pace-tick {position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;border-radius:2px;background:var(--text);opacity:.82;pointer-events:none;box-shadow:0 0 0 1px var(--surface)}
+.quota-pace-meta {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:4px;font-size:11px;color:var(--muted)}
+.quota-pace-pill {display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:560;background:var(--raised);color:var(--muted)}
+.quota-pace-pill.surplus {color:var(--mint);background:color-mix(in srgb,var(--mint) 14%,transparent)}
+.quota-pace-pill.fast {color:#e5a03b;background:color-mix(in srgb,#e5a03b 16%,transparent)}
+.quota-pace-pill.critical {color:#ef6461;background:color-mix(in srgb,#ef6461 16%,transparent)}
 .quota + .quota {margin:0}
 .quota time {color:var(--muted)}
 .quota .expired {color:var(--muted)}
 #quota-snapshot .quota + .quota {margin-top:16px}
-#quota-snapshot .quota progress {height:5px;margin:6px 0}
+#quota-snapshot .quota progress,#quota-snapshot .quota-bar-wrap {height:5px;margin:6px 0}
 .setting-head,.option {justify-content:space-between}
 .setting-head:last-child {border-bottom:0}
 .setting-head small {display:block;margin-top:3px}
@@ -418,21 +426,19 @@ input[type=search]:focus-visible {outline:0}
     </article>
   </section>
   <section id="accounts" hidden>
-    <div id="account-directory"></div>
-    <article>
-      <h2 id="account-identity"></h2>
-      <small data-i18n="account.desc"></small>
-      <div class="account-buttons">
-        <button class="btn btn-primary" id="account-login" type="button"></button>
-        <button class="btn" id="account-reload" type="button" data-i18n="account.reload" hidden></button>
-        <button class="btn" id="account-cancel" type="button" data-i18n="account.cancel" hidden></button>
+    <article id="account-banner" hidden>
+      <div class="account-banner-head">
+        <strong id="account-identity"></strong>
+        <div role="status" id="account-status"></div>
       </div>
-      <div role="status" id="account-status"></div>
       <div class="account-buttons">
-        <button class="btn" id="account-resume" type="button" data-i18n="account.resume" hidden></button>
+        <button class="btn btn-primary" id="account-force" type="button" data-i18n="account.switchAnyway" hidden></button>
+        <button class="btn" id="account-cancel" type="button" data-i18n="account.cancel" hidden></button>
+        <button class="btn btn-primary" id="account-resume" type="button" data-i18n="account.resume" hidden></button>
         <button class="btn" id="account-forget" type="button" data-i18n="account.forget" hidden></button>
       </div>
     </article>
+    <div id="account-directory"></div>
   </section>
   <section id="quota" aria-label="额度快照" data-i18n-aria="quota.sectionAria" hidden>
     <article class="setting"><div class="setting-head"><div>
@@ -444,6 +450,7 @@ input[type=search]:focus-visible {outline:0}
   </section>
   <section id="settings" aria-label="设置" data-i18n-aria="settings.sectionAria" hidden>
     <article class="setting" id="account-settings"></article>
+    <article class="setting" id="proxy-settings"></article>
     <article class="setting" id="language-options">
       <div class="setting-head">
         <div><h2 data-i18n="settings.language.title">界面语言</h2><small data-i18n="settings.language.desc">默认跟随 Codex 语言，也可以手动指定显示语言。</small></div>

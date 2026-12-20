@@ -1,326 +1,449 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
-import { browserUrl, createAccountSwitch } from '../desktop/account-switch.mjs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import {
+  createAccountVault,
+  makeAccountId,
+  parseAuthJson,
+  selectBestAutoSwitchCandidate
+} from '../desktop/account-vault.mjs';
+import {
+  browserUrl,
+  createAccountSwitch,
+  extractRateLimitSummary
+} from '../desktop/account-switch.mjs';
 import { installAccountPanel } from '../desktop/account-panel.mjs';
+import {
+  findWindowsCodexProcesses,
+  stopAndRelaunchWindowsCodex
+} from '../desktop/win32.mjs';
 
-const id = '11111111-1111-4111-8111-111111111111';
-const req = { action:'login', id, userId:'first', accountId:'local' };
-function fixture(initial='first', next='second', wait, options={}) {
-  const calls = [];
-  let closed = false;
-  const runner = createAccountSwitch('shared', {
-    binary:'fake', ...options,
-    connect(home, _, signal) {
-      assert.equal(home,'shared');
-      return {
-        async init() {},
-        async rpc(method,params) {
-          calls.push(method);
-          if (method === 'account/login/start') {
-            assert.deepEqual(params, {type:'chatgpt'});
-            return {type:'chatgpt',loginId:'test',authUrl:'https://auth.openai.com/authorize?state=private'};
-          }
-          assert.equal(method,'accountSession/list');
-          return {activeSessionId:'s',sessions:[{sessionId:'s',isActive:true,userId:calls.length === 1 ? initial : next,selectedWorkspaceAccountId:'local'}]};
-        },
-        completed: () => wait ? wait(signal) : true,
-        close() {closed = true;}
-      };
-    },
-    open(url) {assert.match(url,/^https:\/\/auth\.openai\.com\//);}
-  });
-  return {runner, calls, closed:()=>closed};
+function makeJwt(claims) {
+  const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify(claims)).toString('base64url');
+  return `${header}.${payload}.sig`;
 }
-test('switch uses browser auth, retains same home and never publishes URLs',async()=>{
-  const f = fixture();
-  await f.runner.handle(req);
-  assert.equal(f.runner.state.status,'signed');
-  assert.equal(f.runner.state.after.userId,'second');
-  assert.ok(!JSON.stringify(f.runner.state).includes('private'));
-  assert.ok(f.closed());
-  await f.runner.handle(req);
-  assert.deepEqual(f.calls,['accountSession/list','account/login/start','accountSession/list']);
-});
-test('account mismatch aborts before login',async()=>{
-  const f = fixture('other');
-  await f.runner.handle(req);
-  assert.equal(f.runner.state.status,'mismatch');
-  assert.equal(f.calls.length,1);
-});
-test('same account is not counted as a switch',async()=>{
-  const f = fixture('first','first');
-  await f.runner.handle(req);
-  assert.equal(f.runner.state.status,'same');
-});
-test('cancellation releases client and prevents simultaneous login',async()=>{
-  const f = fixture('first','second',signal=>new Promise((_,reject)=>signal.addEventListener('abort',reject)));
-  const task = f.runner.handle(req);
-  await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(f.runner.state.status,'browser');
-  f.runner.handle({...req,id:id.replace('1','2')});
-  f.runner.handle({...req,action:'cancel'});
-  await task;
-  assert.equal(f.runner.state.status,'cancelled');
-  assert.ok(f.closed());
-  assert.equal(f.calls.length,2);
-});
-test('reject external or insecure browser targets',()=>{
-  for (const url of ['file:///tmp','http://auth.openai.com','https://auth.openai.com.example.org','https://bad@chatgpt.com']) assert.throws(()=>browserUrl(url));
-});
-test('local chat shortcut survives reload; verify desktop separately from CLI',()=>{
-  const items = new Map(), buttons = {};
-  const view = {querySelector:sel=>buttons[sel.slice(9)]??={}};
-  let active = req, closed = false, busy = false;
-  const row={getAttribute:k=>k.endsWith('host-id')?'local':'local:'+id};
-  const doc={querySelector:s=>s.includes('thread-active')?row:busy?{}:null};
-  const storage={getItem:k=>items.get(k), setItem:(k,v)=>items.set(k,v), removeItem:k=>items.delete(k)};
-  const factory = Function('document','localStorage','return ('+installAccountPanel.toString()+')')(doc,storage);
-  const mount=()=>factory(view,{t:s=>s},{cycleAccount:()=>active},()=>{closed=true;},true);
-  const panel=mount();
-  const click=()=>buttons.login.onclick({isTrusted:true});
-  buttons.login.onclick({isTrusted:false});
-  assert.equal(panel.sync(),undefined);
-  busy=true;click();assert.equal(panel.sync(),null);busy=false;
-  click();assert.equal(buttons.status.textContent,'account.warning');click();
-  const request=panel.sync();
-  assert.equal(request.action,'login');
-  assert.ok(items.size);
-  const result={id:request.id, status:'signed',at:Date.now()-20000,after:{userId:'second',accountId:'local'}};
-  panel.sync(result);
-  assert.equal(buttons.status.textContent,'account.restart');
-  active=result.after;
-  panel.sync(result);
-  assert.equal(buttons.status.textContent,'account.done');
-  mount();
-  assert.equal(buttons.resume.hidden,false);
-  buttons.resume.onclick({isTrusted:true});
-  assert.ok(closed);
-  buttons.forget.onclick();
-  assert.equal(items.size,0);
-  const guided=mount();
-  guided.choose({desktop:true,target:{userId:'first',accountId:'local'}});
-  click();
-  assert.equal(buttons.status.textContent,'account.savedGuide');
-  assert.ok(!guided.sync(), 'Desktop selection never launches CLI login');
-  assert.equal(buttons.resume.disabled,true);
-  mount();
-  assert.equal(buttons.resume.disabled,true);
-  active=req;
-  mount();
-  assert.equal(buttons.status.textContent,'account.done');
-  assert.equal(buttons.resume.disabled,false);
-  const target=result.after;
-  const restart=mount();
-  restart.choose({quick:true,desktop:true,expectedCli:target,target});
-  restart.quick({isTrusted:true});
-  const action=restart.sync();
-  assert.equal(action.action,'switchRestart');
-  const prepared={id:action.id,status:'prepared',after:target};
-  assert.deepEqual(restart.sync(prepared),{id:action.id,action:'restart'});
-  closed=false;
-  active=target;
-  const launched={...prepared,status:'launched'};
-  mount().sync(launched);
-  assert.ok(closed);
-  closed=false;
-  mount().sync(launched);
-  assert.ok(!closed);
-  active=req;
-  const browserPanel=mount();
-  browserPanel.choose({quick:true,browser:true,desktop:true,expectedCli:req,target});
-  assert.equal(buttons.login.textContent,'account.browserSwitch');
-  click();
-  const signIn=browserPanel.sync();
-  assert.equal(signIn.browser,true);
-  browserPanel.sync({id:signIn.id,status:'browser'});
-  assert.equal(buttons.cancel.hidden,false);
-  buttons.cancel.onclick({isTrusted:true});
-  assert.deepEqual(browserPanel.sync({id:signIn.id,status:'browser'}),{id:signIn.id,action:'cancel'});
-  browserPanel.sync({id:signIn.id,status:'cancelled'});
-  assert.equal(buttons.status.textContent,'account.cancelled');
-  const retry=mount();
-  retry.choose({quick:true,desktop:true,expectedCli:target,target});
-  retry.quick({isTrusted:true});
-  const second=retry.sync();
-  retry.sync({...prepared,id:second.id});
-  mount().sync({...launched,id:second.id});
-  assert.ok(!closed);
-  assert.equal(buttons.resume.disabled,true);
-  assert.equal(buttons.status.textContent,'account.restart');
-});
 
-test('directory returns only account metadata and respects one refresh per interval', async () => {
-  let count = 0;
-  const client = {
-    async init() { count++; },
-    async rpc(method) {
-      if (method === 'account/read') return {account:{planType:'plus'}};
-      assert.equal(method, 'accountSession/list');
-      return {sessions:[
-        {sessionId:'private',isActive:true,userId:'a',selectedWorkspaceAccountId:'x',email:'example@example.org'},
-        {sessionId:'private2',isActive:false,userId:'b',selectedWorkspaceAccountId:'y'},
-        {sessionId:'empty'}
-      ]};
-    },
-    close(){}
-  };
-  const runner = createAccountSwitch('shared',{binary:'fake',connect:()=>client});
-  assert.equal(runner.directory,undefined);
-  await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(runner.directory.length,2);
-  assert.equal(runner.directory[0].plan,'plus');
-  assert.equal(runner.directory[1].plan,'');
-  assert.ok(!JSON.stringify(runner.directory).includes('private'));
-  runner.handle({action:'refresh',id});
-  assert.equal(count,1);
-  runner.close();
-});
-
-test('explicit CLI alignment permits browser login for the desktop user', async () => {
-  const f = fixture('cli','first');
-  await f.runner.handle({...req,expectedCli:{...req,userId:'cli'},target:req});
-  assert.equal(f.runner.state.status,'signed');
-  assert.equal(f.runner.state.after.userId,'first');
-});
-test('a different browser selection does not confirm the requested user', async () => {
-  const f = fixture('first','unexpected');
-  await f.runner.handle({...req,target:{...req,userId:'second'}});
-  assert.equal(f.runner.state.status,'wrong');
-});
-test('native selection requires an existing login and verifies the new selection', async () => {
-  const calls=[];
-  let active='a';
-  const runner=createAccountSwitch('shared',{binary:'fake',connect:()=>({
-    async init(){}, close(){},
-    async rpc(method,params){
-      calls.push(method);
-      if(method==='accountSession/switch'){
-        assert.deepEqual(params,{sessionId:'b',accountId:'local',allowBrowserLogin:false});
-        active='b'; return {};
-      }
-      return {activeSessionId:active,sessions:['a','b'].map(sessionId=>({
-        sessionId,isActive:active===sessionId,userId:sessionId,selectedWorkspaceAccountId:'local'
-      }))};
+function makeAuthJson({ userId, accountId, email, plan = 'plus', refresh = 'rt_1', access = 'at_1', lastRefresh = '2026-12-20T10:00:00Z' }) {
+  const idToken = makeJwt({
+    email,
+    'https://api.openai.com/auth': {
+      chatgpt_user_id: userId,
+      chatgpt_account_id: accountId,
+      chatgpt_plan_type: plan
     }
-  })});
-  await runner.handle({...req,userId:'a',native:true,target:{userId:'b',accountId:'local'}});
-  assert.equal(runner.state.status,'signed');
-  assert.equal(runner.state.after.userId,'b');
-  assert.equal(calls.filter(x=>x==='accountSession/switch').length,1);
-  assert.ok(!calls.includes('account/login/start'));
-});
-
-test('a saved CLI login needs a fresh restart request and cannot restart twice', async()=>{
-  let count=0;
-  const runner=createAccountSwitch('shared',{
-    binary:'fake',confirmRestart:async()=>true,restartApp:async()=>{count++;return true;},
-    connect:()=>({init(){},close(){},rpc(method){
-      assert.equal(method,'accountSession/list');
-      return {activeSessionId:'s',sessions:[{sessionId:'s',isActive:true,userId:'second',selectedWorkspaceAccountId:'local'}]};
-    }})
   });
-  const target={userId:'second',accountId:'local'};
-  await runner.handle({...req,action:'switchRestart',expectedCli:target,target});
-  assert.equal(runner.state.status,'prepared');
-  assert.equal(count,0);
-  await runner.handle({action:'restart',id});
-  await runner.handle({action:'restart',id});
-  assert.equal(count,1);
-  assert.equal(runner.state.status,'launched');
+  return JSON.stringify({
+    auth_mode: 'chatgpt',
+    OPENAI_API_KEY: null,
+    tokens: {
+      id_token: idToken,
+      access_token: access,
+      refresh_token: refresh,
+      account_id: accountId
+    },
+    last_refresh: lastRefresh
+  }, null, 2);
+}
+
+const acctA = { userId: 'user-AAA', accountId: 'acct-uuid-aaa', email: 'alpha@example.com', plan: 'plus' };
+const acctB = { userId: 'user-BBB', accountId: 'acct-uuid-bbb', email: 'beta@example.com', plan: 'pro' };
+const acctC = { userId: 'user-CCC', accountId: 'acct-uuid-ccc', email: 'gamma@example.com', plan: 'plus' };
+
+test('parseAuthJson extracts JWT identity and rejects invalid payloads', () => {
+  const raw = makeAuthJson(acctA);
+  const parsed = parseAuthJson(raw);
+  assert.equal(parsed.id, makeAccountId(acctA.userId, acctA.accountId));
+  assert.equal(parsed.userId, acctA.userId);
+  assert.equal(parsed.accountId, acctA.accountId);
+  assert.equal(parsed.email, acctA.email);
+  assert.equal(parsed.plan, 'plus');
+  assert.ok(parsed.credHash);
+  assert.ok(parsed.refreshHash);
+
+  assert.equal(parseAuthJson(''), null);
+  assert.equal(parseAuthJson('{}'), null);
+  assert.equal(parseAuthJson('not-json'), null);
 });
 
-test('account restart never forces a tray process to exit',async()=>{
-  const {relaunchWindowsCodexProcess}=await import('../desktop/win32.mjs');
-  const calls=[];
-  const ok=await relaunchWindowsCodexProcess(42,{},'0',{
-    gracefulOnly:true,graceTimeoutMs:0,isAliveImpl:()=>true,
-    execFileImpl:async(cmd,args)=>calls.push(args),killImpl:()=>calls.push('kill'),launchImpl:()=>calls.push('launch')
-  });
-  assert.equal(ok,false);
-  assert.deepEqual(calls,[['/PID','42']]);
-});
+test('vault syncs active auth.json, migrates legacy profiles, and swaps atomically preserving rotated tokens', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'pt-vault-test-'));
+  try {
+    const codexHome = path.join(root, 'codex');
+    const legacyAuth = path.join(root, 'legacy-auth.json');
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(codexHome, { recursive: true });
 
-test('cancel in Windows leaves login and app untouched',async()=>{
-  const calls=[];
-  const runner=createAccountSwitch('shared',{
-    binary:'fake',confirmRestart:async()=>false,restartApp:()=>calls.push('restart'),
-    connect:()=>calls.push('connect')
-  });
-  await runner.handle({...req,action:'switchRestart',target:{userId:'second',accountId:'local'}});
-  assert.equal(runner.state.status,'cancelled');
-  assert.deepEqual(calls,[]);
-});
+    const authA1 = makeAuthJson({ ...acctA, refresh: 'rt_a1' });
+    const authB1 = makeAuthJson({ ...acctB, refresh: 'rt_b1' });
+    await writeFile(path.join(codexHome, 'auth.json'), authA1);
+    await writeFile(legacyAuth, authB1);
 
-test('restart rechecks stuck PID, never kills the process tree and waits before launch',async()=>{
-  const {relaunchWindowsCodexProcess}=await import('../desktop/win32.mjs');
-  for(const same of [false,true]) {
-    let alive=true;
-    const calls=[];
-    const ok=await relaunchWindowsCodexProcess(42,{},'0',{
-      verifyForce:async()=>same,graceTimeoutMs:0,isAliveImpl:()=>alive,
-      execFileImpl:async(cmd,args)=>{calls.push(args); if(args.includes('/F')) alive=false;},
-      delayImpl:async()=>{},launchImpl:()=>{assert.equal(alive,false);calls.push('launch');}
+    const vault = createAccountVault(codexHome);
+    vault.syncActiveFromDisk();
+    assert.equal(vault.migrateLegacyProfiles([legacyAuth]), true);
+    assert.equal(vault.migrateLegacyProfiles([legacyAuth]), false);
+
+    const snap = vault.snapshot();
+    assert.equal(snap.accounts.length, 2);
+    const idA = makeAccountId(acctA.userId, acctA.accountId);
+    const idB = makeAccountId(acctB.userId, acctB.accountId);
+    assert.equal(snap.activeId, idA);
+
+    // Simulate Codex rotating Account A's refresh token right before exit.
+    const authA2 = makeAuthJson({ ...acctA, refresh: 'rt_a2_rotated' });
+    await writeFile(path.join(codexHome, 'auth.json'), authA2);
+
+    // Switch A -> B: must preserve authA2 in slot A, backup authA2, and write authB1 to active auth.json.
+    vault.prepareSwitchTo(idB);
+    const switched = vault.applySwitchTo(idB, {
+      switchId: '11111111-1111-4111-8111-111111111111',
+      fromId: idA,
+      fromUserId: acctA.userId,
+      fromAccountId: acctA.accountId,
+      targetId: idB,
+      targetUserId: acctB.userId,
+      targetAccountId: acctB.accountId
     });
-    assert.equal(ok,same);
-    assert.deepEqual(calls,same?[['/PID','42'],['/PID','42','/F'],'launch']:[['/PID','42']]);
+    assert.equal(switched.id, idB);
+
+    const activeNow = parseAuthJson(await readFile(path.join(codexHome, 'auth.json'), 'utf8'));
+    assert.equal(activeNow.id, idB);
+    assert.equal(parseAuthJson(vault.readSlotRaw(idA)).refreshHash, parseAuthJson(authA2).refreshHash);
+    assert.equal(parseAuthJson(vault.readBackupRaw()).refreshHash, parseAuthJson(authA2).refreshHash);
+
+    // Alias, disable, remove guards.
+    assert.equal(vault.setAlias(idB, 'Work Pro'), true);
+    assert.equal(vault.setDisabled(idA, true), true);
+    assert.throws(() => vault.removeAccount(idB), /cannot-remove-active/);
+    assert.equal(vault.removeAccount(idA), true);
+    assert.equal(vault.snapshot().accounts.length, 1);
+    assert.equal(vault.snapshot().accounts[0].alias, 'Work Pro');
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
 
-test('confirmed recovery closes both instances once and rejects changed or extra processes',async()=>{
-  const {restartConfirmedWindowsApps}=await import('../desktop/win32.mjs');
-  const snapshot=[1,2].map(pid=>({pid,started:pid*100,executablePath:'app.exe',hasCdp:pid===2}));
-  for (const mode of ['normal','reused','extra','late']) {
-    let rows=snapshot.slice(), launches=0;
-    if(mode==='reused') rows[0]={...rows[0],started:999};
-    if(mode==='extra') rows.push({...rows[0],pid:3});
-    const ok=await restartConfirmedWindowsApps(snapshot,{},'0',()=>{},{
-      list:async()=>rows,
-      close:async(pid,t,p,opts)=>{
-        assert.equal(opts.closeOnly,true);
-        assert.equal(await opts.verifyForce(),true);
-        rows=rows.filter(r=>r.pid!==pid);
-        return true;
+test('selectBestAutoSwitchCandidate ranks enabled valid accounts by remaining quota', () => {
+  const accounts = [
+    { id: 'acct-000000000001', hasCredential: true, disabled: false, authError: null, five: { used: 100 }, week: { used: 20 }, lastUsedAt: 100 },
+    { id: 'acct-000000000002', hasCredential: true, disabled: true, authError: null, five: { used: 0 }, week: { used: 0 }, lastUsedAt: 50 },
+    { id: 'acct-000000000003', hasCredential: true, disabled: false, authError: 'expired', five: { used: 0 }, week: { used: 0 }, lastUsedAt: 50 },
+    { id: 'acct-000000000004', hasCredential: true, disabled: false, authError: null, five: { used: 60 }, week: { used: 10 }, lastUsedAt: 80 },
+    { id: 'acct-000000000005', hasCredential: true, disabled: false, authError: null, five: { used: 15 }, week: { used: 40 }, lastUsedAt: 90 }
+  ];
+  const best = selectBestAutoSwitchCandidate(accounts, 'acct-000000000001', '5h', Date.now());
+  assert.equal(best?.id, 'acct-000000000005');
+
+  const bestWeekly = selectBestAutoSwitchCandidate(accounts, 'acct-000000000001', '7d', Date.now());
+  assert.equal(bestWeekly?.id, 'acct-000000000004');
+});
+
+test('addAccount runs OAuth in isolated temp CODEX_HOME without touching live auth.json', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'pt-add-test-'));
+  try {
+    const codexHome = path.join(root, 'codex');
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(codexHome, { recursive: true });
+    const liveRaw = makeAuthJson(acctA);
+    await writeFile(path.join(codexHome, 'auth.json'), liveRaw);
+
+    let openedUrl = '';
+    let loginHomeUsed = '';
+    const runner = createAccountSwitch(codexHome, {
+      binary: 'fake-codex',
+      migrateLegacy: false,
+      connect(tempHome) {
+        loginHomeUsed = tempHome;
+        return {
+          async init() {},
+          async rpc(method) {
+            if (method === 'account/login/start') {
+              return { type: 'chatgpt', loginId: 'login-1', authUrl: 'https://auth.openai.com/oauth/authorize?state=secret123' };
+            }
+            if (method === 'account/read') {
+              return { account: { type: 'chatgpt', email: acctB.email, planType: acctB.plan } };
+            }
+            if (method === 'account/rateLimits/read') {
+              return {
+                ordinaryUsageAllowed: true,
+                rateLimits: {
+                  limitId: 'codex',
+                  primary: { usedPercent: 25, windowDurationMins: 300, resetsAt: 1800000000 },
+                  secondary: { usedPercent: 10, windowDurationMins: 10080, resetsAt: 1800500000 },
+                  planType: 'pro'
+                }
+              };
+            }
+            throw Error('unexpected ' + method);
+          },
+          async completed() {
+            await writeFile(path.join(tempHome, 'auth.json'), makeAuthJson(acctB));
+            return true;
+          },
+          close() {}
+        };
       },
-      wait:async()=>{ if(mode==='late') rows.push(snapshot[0]); },
-      launch:async()=>{assert.equal(rows.length,0);launches++;}
+      open(url) { openedUrl = url; }
     });
-    assert.equal(ok,mode==='normal');
-    assert.equal(launches,Number(ok));
+
+    const reqId = '11111111-1111-4111-8111-111111111111';
+    await runner.handle({ id: reqId, action: 'add', alias: 'Second Pro' });
+
+    assert.match(openedUrl, /^https:\/\/auth\.openai\.com\//);
+    assert.notEqual(path.resolve(loginHomeUsed), path.resolve(codexHome));
+    assert.equal(runner.state.status, 'added');
+    assert.ok(!JSON.stringify(runner.state).includes('secret123'));
+    // Live auth.json remained untouched!
+    assert.equal(await readFile(path.join(codexHome, 'auth.json'), 'utf8'), liveRaw);
+
+    const accounts = runner.directory.accounts;
+    assert.equal(accounts.length, 2);
+    const added = accounts.find(a => a.email === acctB.email);
+    assert.equal(added.alias, 'Second Pro');
+    assert.equal(added.five.used, 25);
+    assert.equal(added.week.used, 10);
+    runner.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
 
-test('history card requires browser sign-in and matching user and workspace before restart',async()=>{
-  for (const [next,accountId,expected] of [['second','local','prepared'],['first','local','wrong'],['second','other','wrong']]) {
-    let starts=0, browser;
-    const f=fixture('first',next,undefined,{
-      confirmRestart:async(a,b,needed)=>{browser=needed;return true;},
-      restartApp:async()=>{starts++;return true;}
+test('refreshQuotas probes saved accounts in temp dirs, saves rotated tokens, and flags expired tokens', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'pt-refresh-test-'));
+  try {
+    const codexHome = path.join(root, 'codex');
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(codexHome, { recursive: true });
+    await writeFile(path.join(codexHome, 'auth.json'), makeAuthJson(acctA));
+
+    const vault = createAccountVault(codexHome);
+    vault.syncActiveFromDisk();
+    vault.saveSlotFromAuthText(makeAuthJson(acctB));
+    const idA = makeAccountId(acctA.userId, acctA.accountId);
+    const idB = makeAccountId(acctB.userId, acctB.accountId);
+
+    const runner = createAccountSwitch(codexHome, {
+      binary: 'fake-codex',
+      vault,
+      migrateLegacy: false,
+      connect(tempHome) {
+        return {
+          async init() {},
+          async rpc(method) {
+            const raw = await readFile(path.join(tempHome, 'auth.json'), 'utf8');
+            const parsed = parseAuthJson(raw);
+            if (parsed.id === idB) {
+              if (method === 'account/read') return { account: null };
+            }
+            if (method === 'account/read') {
+              await writeFile(path.join(tempHome, 'auth.json'), makeAuthJson({ ...acctA, refresh: 'rt_refreshed', lastRefresh: '2026-12-20T11:00:00Z' }));
+              return { account: { type: 'chatgpt', email: acctA.email, planType: 'plus' } };
+            }
+            if (method === 'account/rateLimits/read') {
+              return {
+                ordinaryUsageAllowed: true,
+                rateLimits: {
+                  primary: { usedPercent: 42, windowDurationMins: 300, resetsAt: 1800001000 },
+                  secondary: { usedPercent: 18, windowDurationMins: 10080, resetsAt: 1800600000 }
+                }
+              };
+            }
+            return {};
+          },
+          close() {}
+        };
+      }
     });
-    await f.runner.handle({...req,action:'switchRestart',browser:true,target:{userId:'second',accountId}});
-    assert.equal(browser,true);
-    assert.deepEqual(f.calls,['accountSession/list','account/login/start','accountSession/list']);
-    assert.equal(f.runner.state.status,expected);
-    assert.equal(starts,0);
-    await f.runner.handle({id,action:'restart'});
-    assert.equal(starts,Number(expected==='prepared'));
+
+    await runner.refreshQuotas({ force: true });
+    const a = runner.directory.accounts.find(x => x.id === idA);
+    const b = runner.directory.accounts.find(x => x.id === idB);
+    assert.equal(a.five.used, 42);
+    assert.equal(a.week.used, 18);
+    assert.equal(a.authError, null);
+    assert.equal(parseAuthJson(vault.readSlotRaw(idA)).refreshHash, parseAuthJson(makeAuthJson({ ...acctA, refresh: 'rt_refreshed', lastRefresh: '2026-12-20T11:00:00Z' })).refreshHash);
+    assert.equal(b.authError, 'expired');
+    runner.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
 
-test('add keeps current user and verifies two logins in a fresh process without replacing login',async()=>{
-  for(const [supported,persisted,status] of [[false,true,'savedOnly'],[true,true,'added'],[true,false,'addFailed']]){
-    let clients=0,added=0,opened=0;
-    const runner=createAccountSwitch('shared',{binary:'fake',open(){opened++},connect(){
-      const n=++clients;
-      return {init(){},close(){},completed:async id=>id==='ok',async rpc(method,args){
-        if(method==='accountSession/add'){assert.deepEqual(args,{});added++;return {loginId:'ok',authUrl:'https://auth.openai.com/authorize'}}
-        assert.equal(method,'accountSession/list');
-        const sessions=[{sessionId:'A',isActive:true,userId:'first',selectedWorkspaceAccountId:'local'}];
-        if(n===2 && persisted) sessions.push({sessionId:'B',userId:'second',selectedWorkspaceAccountId:'other'});
-        return {activeSessionId:'A',sessions,supportsChatgptAccountSwitching:supported};
-      }};
-    }});
-    await runner.handle({...req,action:'add'});
-    assert.equal(runner.state.status,status);
-    assert.deepEqual([clients,added,opened],[2,1,1]);
+test('switch swaps auth.json via performSwitch and confirms via syncDesktop with thread return', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'pt-switch-test-'));
+  try {
+    const codexHome = path.join(root, 'codex');
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(codexHome, { recursive: true });
+    await writeFile(path.join(codexHome, 'auth.json'), makeAuthJson(acctA));
+
+    const vault = createAccountVault(codexHome);
+    vault.syncActiveFromDisk();
+    vault.saveSlotFromAuthText(makeAuthJson(acctB));
+    const idB = makeAccountId(acctB.userId, acctB.accountId);
+    const threadId = '22222222-2222-4222-8222-222222222222';
+
+    const steps = [];
+    const runner = createAccountSwitch(codexHome, {
+      binary: 'fake-codex',
+      vault,
+      migrateLegacy: false,
+      async performSwitch({ applyAuthSwap }) {
+        steps.push('stop-app');
+        applyAuthSwap();
+        steps.push('relaunch-app');
+        return true;
+      }
+    });
+
+    const switchId = '33333333-3333-4333-8333-333333333333';
+    await runner.handle({ id: switchId, action: 'switch', targetId: idB, thread: threadId });
+    assert.deepEqual(steps, ['stop-app', 'relaunch-app']);
+    assert.equal(runner.state.status, 'verifying');
+    assert.equal(parseAuthJson(await readFile(path.join(codexHome, 'auth.json'), 'utf8')).id, idB);
+
+    // Desktop reconnects and reports the new identity.
+    await runner.handle({
+      action: 'syncDesktop',
+      userId: acctB.userId,
+      accountId: acctB.accountId,
+      email: acctB.email,
+      plan: acctB.plan,
+      five: { used: 12, minutes: 300, resetsAt: 1800000000 },
+      week: { used: 5, minutes: 10080, resetsAt: 1800500000 },
+      running: false
+    });
+    assert.equal(runner.state.status, 'done');
+    assert.equal(runner.state.threadId, threadId);
+    assert.equal(vault.snapshot().pendingSwitch, null);
+    runner.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
+});
+
+test('reject external or insecure browser targets and extractRateLimitSummary parses windows', () => {
+  for (const url of ['file:///tmp', 'http://auth.openai.com', 'https://auth.openai.com.example.org', 'https://bad@chatgpt.com']) {
+    assert.throws(() => browserUrl(url));
+  }
+  assert.equal(browserUrl('https://auth.openai.com/oauth/authorize?a=1'), 'https://auth.openai.com/oauth/authorize?a=1');
+
+  const summary = extractRateLimitSummary({
+    ordinaryUsageAllowed: false,
+    rateLimitsByLimitId: {
+      codex: {
+        primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1797784596 },
+        secondary: { usedPercent: 33, windowDurationMins: 10080, resetsAt: 1798330578 },
+        planType: 'plus'
+      }
+    }
+  });
+  assert.equal(summary.five.used, 100);
+  assert.equal(summary.week.used, 33);
+  assert.equal(summary.ordinaryUsageAllowed, false);
+});
+
+test('installAccountPanel handles 1-click switch, busy confirmation, and post-switch thread resume', () => {
+  const items = new Map();
+  const els = {};
+  const view = { querySelector: sel => els[sel.slice(9)] ??= { dataset: {} } };
+  let busy = false;
+  let closed = false;
+  let clickedRow = false;
+  const threadId = '44444444-4444-4444-8444-444444444444';
+  const row = {
+    getAttribute: k => k.endsWith('host-id') ? 'local' : 'local:' + threadId,
+    click() { clickedRow = true; }
+  };
+  const doc = {
+    querySelector: sel => {
+      if (sel.includes('stop-button')) return busy ? {} : null;
+      if (sel.includes('thread-active')) return clickedRow ? row : row;
+      if (sel.includes(threadId)) return row;
+      return null;
+    }
+  };
+  const storage = {
+    getItem: k => items.get(k),
+    setItem: (k, v) => items.set(k, v),
+    removeItem: k => items.delete(k)
+  };
+  const factory = Function('document', 'localStorage', 'return (' + installAccountPanel.toString() + ')')(doc, storage);
+  const panel = factory(
+    view,
+    { t: k => k },
+    { cycleAccount: () => ({ userId: acctA.userId, accountId: acctA.accountId }), desktopProfile: () => ({ email: acctA.email, plan: 'plus' }) },
+    () => { closed = true; },
+    true,
+    () => {}
+  );
+
+  // When generating, switchTo shows busy confirmation instead of immediate switch.
+  busy = true;
+  assert.equal(panel.switchTo({ isTrusted: true }, { id: 'acct-bbbbbbbbbbbb', alias: 'Beta' }), false);
+  assert.equal(els.status.textContent, 'account.busy');
+  assert.equal(els.force.hidden, false);
+
+  // Confirming "Switch anyway" sends force switch.
+  els.force.onclick({ isTrusted: true });
+  const req = panel.sync();
+  assert.equal(req.action, 'switch');
+  assert.equal(req.targetId, 'acct-bbbbbbbbbbbb');
+  assert.equal(req.force, true);
+  assert.equal(req.thread, threadId);
+
+  // Server confirms switch done -> closes panel and restores local thread.
+  busy = false;
+  panel.sync({ id: req.id, action: 'switch', status: 'done', threadId, at: Date.now() });
+  assert.equal(closed, true);
+});
+
+test('findWindowsCodexProcesses excludes --user-data-dir by default and stopAndRelaunchWindowsCodex swaps strictly after exit', async () => {
+  const homeDir = 'C:\\Users\\Alice';
+  const exe = 'C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.1215.5372.0_x64__2p2nqsd0c76g0\\app\\ChatGPT.exe';
+  const raw = JSON.stringify([
+    { pid: 10, name: 'ChatGPT.exe', executablePath: exe, commandLine: `"${exe}" --remote-debugging-port=0`, creationMs: 1000 },
+    { pid: 11, name: 'ChatGPT.exe', executablePath: exe, commandLine: `"${exe}" --user-data-dir=C:\\Users\\Alice\\.powertools-profiles\\paired-v1\\electron --remote-debugging-port=0`, creationMs: 2000 },
+    { pid: 12, name: 'ChatGPT.exe', executablePath: exe, commandLine: `"${exe}" --user-data-dir=C:\\Temp\\preview`, creationMs: 3000 }
+  ]);
+  const normal = findWindowsCodexProcesses(raw, null, 5000, { homeDir });
+  assert.deepEqual(normal.map(p => p.pid), [10]);
+
+  const withLegacy = findWindowsCodexProcesses(raw, null, 5000, { homeDir, includeLegacyProfiles: true });
+  assert.deepEqual(withLegacy.map(p => p.pid), [10, 11]);
+
+  const events = [];
+  let runningPids = [10, 11];
+  let launched = false;
+  const ok = await stopAndRelaunchWindowsCodex({
+    target: { kind: 'exe', executablePath: exe, exeName: 'ChatGPT.exe' },
+    port: '0',
+    codexHome: 'C:\\Users\\Alice\\.codex',
+    listProcessesImpl: async ({ includeLegacyProfiles } = {}) => {
+      if (launched) return [{ pid: 99, hasCdp: true, executablePath: exe }];
+      return runningPids
+        .filter(pid => includeLegacyProfiles || pid === 10)
+        .map(pid => ({ pid, hasCdp: true, executablePath: exe }));
+    },
+    listAppServersImpl: async () => [],
+    closeImpl: async pid => {
+      events.push('close:' + pid);
+      runningPids = runningPids.filter(x => x !== pid);
+      return true;
+    },
+    applyAuthSwap: async () => {
+      assert.equal(runningPids.length, 0, 'auth swap must only run after all desktop instances exit');
+      events.push('swap');
+    },
+    launchImpl: async () => {
+      events.push('launch');
+      launched = true;
+    },
+    delayImpl: async () => {}
+  });
+  assert.equal(ok, true);
+  assert.deepEqual(events, ['close:10', 'close:11', 'swap', 'launch']);
 });

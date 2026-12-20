@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { chromiumProxyArgs, extractProcessProxyArg, proxyEnvPatch } from './proxy.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -142,7 +143,7 @@ export function matchesWindowsTarget(proc, target) {
   return true;
 }
 
-export function findWindowsCodexProcesses(rawInput, target = null, nowMs = Date.now()) {
+export function findWindowsCodexProcesses(rawInput, target = null, nowMs = Date.now(), options = {}) {
   let rows;
   if (typeof rawInput === 'string') {
     const trimmed = rawInput.trim();
@@ -157,6 +158,8 @@ export function findWindowsCodexProcesses(rawInput, target = null, nowMs = Date.
     return [];
   }
 
+  const includeLegacyProfiles = options.includeLegacyProfiles === true;
+  const legacyRoot = normalizeWindowsPath(path.join(options.homeDir ?? homedir(), '.powertools-profiles')) + '\\';
   const processes = [];
   for (const row of rows) {
     if (!row || typeof row !== 'object') continue;
@@ -168,12 +171,19 @@ export function findWindowsCodexProcesses(rawInput, target = null, nowMs = Date.
 
     // Exclude Chromium / Electron helper subprocesses (renderer, gpu-process, utility, crashpad).
     if (/(?:^|\s)--type(?:=|\s)/i.test(command)) continue;
-    // Exclude isolated preview windows.
-    if (/(?:^|\s)--user-data-dir(?:=|\s|$)/i.test(command)) continue;
+    // Exclude isolated --user-data-dir windows (preview profiles, etc.).
+    // Optionally include leftover legacy .powertools-profiles instances only during full shutdown.
+    const dataArg = command.match(/(?:^|\s)(?:"--user-data-dir=([^"]+)"|--user-data-dir(?:=|\s)(?:"([^"]+)"|(\S+)))/i);
+    const dataDir = dataArg?.slice(1).find(Boolean);
+    if (dataDir || /--user-data-dir/i.test(command)) {
+      const isLegacyProfile = Boolean(dataDir && normalizeWindowsPath(dataDir).startsWith(legacyRoot));
+      if (!includeLegacyProfiles || !isLegacyProfile) continue;
+    }
     if (isLikelyWindowsCliProcess(executablePath, command)) continue;
     if (!matchesWindowsTarget({ name, executablePath, commandLine: command }, target)) continue;
 
     const portMatch = command.match(/(?:^|[\s"])--remote-debugging-port(?:=|\s)(\d+)(?:[\s"]|$)/i);
+    const proxyServer = extractProcessProxyArg(command);
     const creationMs = parseCreationMs(row.creationMs ?? row.CreationDate);
     const elapsedSeconds = Number.isFinite(creationMs)
       ? Math.max(0, Math.floor((nowMs - creationMs) / 1000))
@@ -183,7 +193,9 @@ export function findWindowsCodexProcesses(rawInput, target = null, nowMs = Date.
       pid,
       name,
       executablePath,
-      ...(row.creationMs ? {started:creationMs} : {}),
+      ...(Number.isFinite(creationMs) ? { started: creationMs } : {}),
+      ...(dataDir ? { legacyProfile: true } : {}),
+      ...(proxyServer ? { proxyServer } : {}),
       elapsedSeconds,
       command,
       hasCdp: Boolean(portMatch),
@@ -217,12 +229,22 @@ export function describeWindowsTarget(target) {
 
 const POWERSHELL_EXE = 'powershell.exe';
 
+function mergeEnvPatch(baseEnv, envPatch) {
+  const merged = { ...baseEnv };
+  if (!envPatch || typeof envPatch !== 'object') return merged;
+  for (const [k, v] of Object.entries(envPatch)) {
+    if (v === undefined || v === null || v === '') delete merged[k];
+    else merged[k] = String(v);
+  }
+  return merged;
+}
+
 async function runPowerShell(script, envPatch = {}, timeout = 15000) {
   const { stdout } = await execFileAsync(
     POWERSHELL_EXE,
     ['-NoProfile', '-NonInteractive', '-NoLogo', '-Command', script],
     {
-      env: { ...process.env, ...envPatch },
+      env: mergeEnvPatch(process.env, envPatch),
       timeout,
       maxBuffer: 4 * 1024 * 1024,
       windowsHide: true
@@ -232,56 +254,33 @@ async function runPowerShell(script, envPatch = {}, timeout = 15000) {
 }
 
 
-export async function confirmWindowsRestart(from,to,invoke=runPowerShell,recovery=false,browser=false) {
-  const label = value => String(value || '…').replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,' ').slice(0,64);
-  const answer=await invoke(`
-$ErrorActionPreference='Stop'
-Add-Type -AssemblyName PresentationFramework
-[xml]$markup=@"
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- Title="Codex Powertools" Width="465" SizeToContent="Height" ResizeMode="NoResize"
- WindowStartupLocation="CenterScreen" Background="#15161A" Foreground="White" Topmost="True" FontFamily="Segoe UI">
- <Window.Resources>
-  <Style TargetType="Button">
-   <Setter Property="Foreground" Value="White"/>
-   <Setter Property="Cursor" Value="Hand"/>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-    <Border Background="{TemplateBinding Background}" CornerRadius="16" Padding="16,8">
-     <ContentPresenter HorizontalAlignment="Center"/>
-    </Border>
-    <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="0.82"/></Trigger>
-    </ControlTemplate.Triggers>
-   </ControlTemplate></Setter.Value></Setter>
-  </Style>
- </Window.Resources>
- <StackPanel Margin="24">
-  <TextBlock FontSize="18" FontWeight="SemiBold" Text="Сменить аккаунт"/>
-  <TextBlock Name="Profiles" Margin="0,14,0,10" TextWrapping="Wrap" FontSize="14" FontWeight="SemiBold"/>
-  <TextBlock TextWrapping="Wrap" LineHeight="19" Foreground="#C3C6CE" Text="Сохраните работу. Все экземпляры ChatGPT закроются, при необходимости принудительно. Несохранённые изменения могут пропасть."/>
-  <TextBlock Margin="0,10,0,20" TextWrapping="Wrap" LineHeight="19" Foreground="#C3C6CE" Text="После запуска проверим вход и попробуем открыть этот локальный чат. Если профиль не сменится, потребуется вход через меню ChatGPT."/>
-  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-   <Button Name="Back" IsCancel="True" Background="#303136" Content="Отмена" Margin="0,0,10,0"/>
-   <Button Name="Go" Background="#2867DC" FontWeight="SemiBold" Content="Подтвердить переключение"/>
-  </StackPanel>
- </StackPanel>
-</Window>
-"@
-$dialog=[Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $markup))
-$dialog.FindName('Profiles').Text=$env:PT_FROM+'   →   '+$env:PT_TO
-if ($env:PT_BROWSER -eq '1') {
-  $dialog.Content.Children[3].Text='В браузере выберите указанный аккаунт. Вход в CLI изменится. Перезапуск начнётся только при совпадении аккаунта и рабочего пространства. Затем проверим вход в окне ChatGPT.'
-  $dialog.FindName('Go').Content='Войти и перезапустить'
-}
-if ($env:PT_RECOVERY -eq '1') {
-  $dialog.Content.Children[0].Text='Восстановить Powertools'
-  $dialog.Content.Children[3].Text='Запустится один экземпляр ChatGPT с Powertools. Аккаунт, чаты и проекты останутся без изменений.'
-  $dialog.FindName('Go').Content='Закрыть и запустить'
-}
-$dialog.FindName('Go').Add_Click({$dialog.DialogResult=$true})
-if ($dialog.ShowDialog() -eq $true) { 'approved' }
-`,{PT_FROM:label(from),PT_TO:label(to),PT_BROWSER:browser?"1":"0",PT_RECOVERY:recovery?"1":"0"},recovery?900000:120000);
-  return answer.trim()==='approved';
+const APP_SERVER_QUERY_SCRIPT = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$ErrorActionPreference = 'SilentlyContinue'
+$session = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+$homeNorm = $env:PT_CODEX_HOME.Replace('/', '\\').TrimEnd('\\').ToLowerInvariant()
+$ids = @(Get-CimInstance Win32_Process -Filter "Name='codex.exe'" | Where-Object {
+  $_.SessionId -eq $session -and $_.CommandLine -and $_.CommandLine -match '(^|\\s)app-server(\\s|$)'
+} | Where-Object {
+  $cmd = $_.CommandLine.Replace('/', '\\').ToLowerInvariant()
+  (-not $homeNorm) -or $cmd.Contains($homeNorm)
+} | ForEach-Object { [int]$_.ProcessId })
+ConvertTo-Json -InputObject @($ids) -Compress
+`;
+
+export async function listWindowsCodexAppServers(codexHome, { runPowerShellImpl = runPowerShell } = {}) {
+  try {
+    const raw = await runPowerShellImpl(APP_SERVER_QUERY_SCRIPT, {
+      PT_CODEX_HOME: codexHome ? path.resolve(codexHome) : ''
+    }, 8000);
+    const trimmed = String(raw ?? '').trim();
+    if (!trimmed) return [];
+    const parsed = JSON.parse(trimmed);
+    const list = Array.isArray(parsed) ? parsed : (parsed ? [parsed] : []);
+    return [...new Set(list.map(Number).filter(pid => Number.isInteger(pid) && pid > 0 && pid !== process.pid))];
+  } catch {
+    return [];
+  }
 }
 
 const MSIX_DISCOVERY_SCRIPT = `
@@ -569,22 +568,24 @@ export function createWindowsProcessQueryClient() {
   };
 }
 
-export async function listWindowsCodexProcesses(target = null, { queryClient } = {}) {
-  if (queryClient) return queryClient.listProcesses(target);
+export async function listWindowsCodexProcesses(target = null, { queryClient, includeLegacyProfiles = false, homeDir } = {}) {
+  if (queryClient && !includeLegacyProfiles) return queryClient.listProcesses(target);
   const names = getTargetProcessNames(target);
   const stdout = await runPowerShell(SINGLE_QUERY_SCRIPT, { PT_PROC_NAMES: names.join(';') });
-  return findWindowsCodexProcesses(stdout, target, Date.now());
+  return findWindowsCodexProcesses(stdout, target, Date.now(), { includeLegacyProfiles, homeDir });
 }
 
-async function spawnDetached(command, args, spawnImpl = spawn) {
+async function spawnDetached(command, args, spawnImpl = spawn, envPatch = null) {
   await new Promise((resolve, reject) => {
     let settled = false;
     let child;
     try {
-      child = spawnImpl(command, args, {
+      const spawnOpts = {
         detached: true,
-        stdio: 'ignore'
-      });
+        stdio: 'ignore',
+        ...(envPatch ? { env: mergeEnvPatch(process.env, envPatch) } : {})
+      };
+      child = spawnImpl(command, args, spawnOpts);
     } catch (err) {
       reject(err);
       return;
@@ -607,10 +608,11 @@ async function spawnDetached(command, args, spawnImpl = spawn) {
   });
 }
 
-async function startProcessViaPowerShell(filePath, args, runPowerShellImpl = runPowerShell) {
+async function startProcessViaPowerShell(filePath, args, runPowerShellImpl = runPowerShell, envPatch = null) {
   await runPowerShellImpl(
     "$ErrorActionPreference = 'Stop'; Start-Process -FilePath $env:PT_EXE -ArgumentList $env:PT_ARGS",
     {
+      ...(envPatch || {}),
       PT_EXE: filePath,
       PT_ARGS: args.map(quoteWindowsArg).join(' ')
     },
@@ -622,7 +624,10 @@ export async function launchWindowsCodexWithCdp(targetOrSpec, port = '0', option
   const {
     fileExistsImpl = fileExists,
     spawnImpl = spawn,
-    runPowerShellImpl = runPowerShell
+    runPowerShellImpl = runPowerShell,
+    proxyConfig = null,
+    extraArgs = [],
+    envPatch = null
   } = options;
   const target = (targetOrSpec && typeof targetOrSpec === 'object' && targetOrSpec.kind)
     ? targetOrSpec
@@ -630,21 +635,26 @@ export async function launchWindowsCodexWithCdp(targetOrSpec, port = '0', option
   if (!target) {
     throw Error('未找到 Codex / ChatGPT Windows 桌面应用，请通过 --app 指定 .exe 路径或 MSIX 包名。');
   }
+  const proxyArgs = proxyConfig ? chromiumProxyArgs(proxyConfig) : [];
   const cdpArgs = [
     '--remote-debugging-address=127.0.0.1',
-    '--remote-debugging-port=' + String(port)
+    '--remote-debugging-port=' + String(port),
+    ...proxyArgs,
+    ...(Array.isArray(extraArgs) ? extraArgs : [])
   ];
+  const effectiveEnvPatch = envPatch ?? (proxyConfig ? proxyEnvPatch(proxyConfig, { clearWhenDisabled: true }) : null);
+  const hasEnvPatch = Boolean(effectiveEnvPatch && Object.keys(effectiveEnvPatch).length);
 
   if (target.kind === 'msix') {
     if (target.executionAliasPath && await fileExistsImpl(target.executionAliasPath)) {
       try {
-        await spawnDetached(target.executionAliasPath, cdpArgs, spawnImpl);
+        await spawnDetached(target.executionAliasPath, cdpArgs, spawnImpl, hasEnvPatch ? effectiveEnvPatch : null);
         return { method: 'alias', target };
       } catch {
         // Node/libuv spawn can fail with EACCES/ENOENT on WindowsApps AppExecLink reparse points;
         // ShellExecuteEx via Start-Process resolves AppExecutionAliases natively.
         try {
-          await startProcessViaPowerShell(target.executionAliasPath, cdpArgs, runPowerShellImpl);
+          await startProcessViaPowerShell(target.executionAliasPath, cdpArgs, runPowerShellImpl, hasEnvPatch ? effectiveEnvPatch : null);
           return { method: 'alias-shell', target };
         } catch {}
       }
@@ -655,10 +665,11 @@ export async function launchWindowsCodexWithCdp(targetOrSpec, port = '0', option
         await runPowerShellImpl(
           "$ErrorActionPreference = 'Stop'; Invoke-CommandInDesktopPackage -PackageFamilyName $env:PT_PFN -AppId $env:PT_APP_ID -Command $env:PT_CMD -Args $env:PT_ARGS",
           {
+            ...(hasEnvPatch ? effectiveEnvPatch : {}),
             PT_PFN: target.packageFamilyName,
             PT_APP_ID: target.appId || 'App',
             PT_CMD: command,
-            PT_ARGS: cdpArgs.join(' ')
+            PT_ARGS: cdpArgs.map(quoteWindowsArg).join(' ')
           },
           10000
         );
@@ -675,10 +686,10 @@ export async function launchWindowsCodexWithCdp(targetOrSpec, port = '0', option
     throw Error('无法确定 Codex 桌面端可执行文件路径。');
   }
   try {
-    await spawnDetached(target.executablePath, cdpArgs, spawnImpl);
+    await spawnDetached(target.executablePath, cdpArgs, spawnImpl, hasEnvPatch ? effectiveEnvPatch : null);
     return { method: 'exe', target };
   } catch {
-    await startProcessViaPowerShell(target.executablePath, cdpArgs, runPowerShellImpl);
+    await startProcessViaPowerShell(target.executablePath, cdpArgs, runPowerShellImpl, hasEnvPatch ? effectiveEnvPatch : null);
     return { method: 'exe-shell', target };
   }
 }
@@ -759,23 +770,101 @@ export async function relaunchWindowsCodexProcess(pid, targetOrSpec, port = '0',
   return true;
 }
 
-// Only close instances included in the confirmation. Recheck process creation time before force.
-export async function restartConfirmedWindowsApps(snapshot,target,port,log,options={}) {
-  const list=options.list ?? (()=>listWindowsCodexProcesses(target));
-  const same=(p,q)=>p.pid===q.pid && p.started===q.started && p.executablePath===q.executablePath;
-  if (!snapshot.length || !snapshot.every(p=>p.started && p.executablePath && p.executablePath===snapshot[0].executablePath && (!target.executablePath || normalizeWindowsPath(p.executablePath)===normalizeWindowsPath(target.executablePath)))) return false;
-  const initial=await list();
-  if (initial.length!==snapshot.length || !initial.every(p=>snapshot.some(q=>same(p,q)))) return false;
-  const results=await Promise.all(snapshot.map(p=>(options.close ?? relaunchWindowsCodexProcess)(p.pid,target,port,{
-    closeOnly:true,graceTimeoutMs:6000,accountLog:log,
-    verifyForce:async()=> (await list()).some(q=>same(p,q))
-  })));
-  if (!results.every(Boolean)) return false;
-  await (options.wait ?? delay)(900);
-  if ((await list()).length) return false;
-  log('launch');
-  await (options.launch ?? launchWindowsCodexWithCdp)(target,port);
-  return true;
+// Stop all running ChatGPT/Codex desktop windows (including any tray or legacy profile instances)
+// and their local app-server writers, perform the atomic auth.json swap while zero writers run,
+// then relaunch the single normal Codex/ChatGPT app with CDP enabled.
+export async function stopAndRelaunchWindowsCodex({
+  target,
+  port = '0',
+  codexHome,
+  applyAuthSwap,
+  proxyConfig = null,
+  log,
+  listProcessesImpl = opts => listWindowsCodexProcesses(target, opts),
+  listAppServersImpl = () => listWindowsCodexAppServers(codexHome),
+  closeImpl = relaunchWindowsCodexProcess,
+  execFileImpl = execFileAsync,
+  isAliveImpl = isProcessAlive,
+  launchImpl = launchWindowsCodexWithCdp,
+  delayImpl = delay
+} = {}) {
+  if (!target) return false;
+  const apps = await listProcessesImpl({ includeLegacyProfiles: true });
+  log?.(`stop-apps:${apps.length}`);
+
+  // 1. Gracefully close then tree-terminate every running desktop instance so tray windows exit cleanly.
+  if (apps.length) {
+    const results = await Promise.all(apps.map(proc =>
+      closeImpl(proc.pid, target, port, {
+        closeOnly: true,
+        graceTimeoutMs: 2000,
+        forceTimeoutMs: 4000,
+        accountLog: log
+      })
+    ));
+    if (!results.every(Boolean)) {
+      log?.('stop-apps-incomplete');
+      return false;
+    }
+  }
+
+  // 2. Confirm zero desktop processes remain.
+  for (let i = 0; i < 15; i++) {
+    const remaining = await listProcessesImpl({ includeLegacyProfiles: true });
+    if (!remaining.length) break;
+    await delayImpl(200);
+  }
+  if ((await listProcessesImpl({ includeLegacyProfiles: true })).length) {
+    log?.('desktop-still-running');
+    return false;
+  }
+
+  // 3. Ensure no orphaned codex.exe app-server for codexHome can still overwrite auth.json.
+  const servers = await listAppServersImpl();
+  if (servers.length) {
+    const waitEnd = Date.now() + 2000;
+    while (Date.now() < waitEnd && servers.some(pid => isAliveImpl(pid))) {
+      await delayImpl(150);
+    }
+    for (const pid of servers) {
+      if (isAliveImpl(pid)) {
+        await execFileImpl('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5000 }).catch(() => {});
+      }
+    }
+    const forceEnd = Date.now() + 2500;
+    while (Date.now() < forceEnd && servers.some(pid => isAliveImpl(pid))) {
+      await delayImpl(150);
+    }
+    if (servers.some(pid => isAliveImpl(pid))) {
+      log?.('app-server-still-running');
+      return false;
+    }
+  }
+
+  // 4. Short settle so Windows flushes file handles before atomic swap.
+  await delayImpl(350);
+
+  // 5. Perform the verified auth.json swap strictly while zero writers run.
+  if (applyAuthSwap) {
+    await applyAuthSwap();
+    log?.('auth-swapped');
+  }
+
+  // 6. Launch the single normal Codex/ChatGPT instance with CDP (and optional No-TUN proxy) enabled.
+  log?.('launch');
+  await launchImpl(target, port, proxyConfig ? { proxyConfig } : {});
+
+  // 7. Confirm the single normal instance with CDP started.
+  for (let i = 0; i < 25; i++) {
+    await delayImpl(400);
+    const launched = await listProcessesImpl({ includeLegacyProfiles: false });
+    if (launched.some(p => p.hasCdp)) {
+      log?.('single-process-verified');
+      return true;
+    }
+  }
+  log?.('launch-verify-timeout');
+  return false;
 }
 
 const FIND_RUNTIME_PIDS_SCRIPT = `

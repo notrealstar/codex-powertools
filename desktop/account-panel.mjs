@@ -1,242 +1,464 @@
-// Injected into the desktop renderer. Authentication remains in Codex.
+// Injected into the desktop renderer. Keep fully self-contained (no module-scope references).
 export function installAccountPanel(view, i18n, quota, close, enabled, showStatus) {
   const el = id => view.querySelector('#account-' + id);
   const t = key => i18n.t('account.' + key);
-  const key = 'codex-powertools.resume-local.v1';
-  const valid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
-  const activeRow = '[data-app-action-sidebar-thread-active="true"][data-app-action-sidebar-thread-id]';
-  function thread() {
-    const row = document.querySelector(activeRow);
+  const resumeKey = 'codex-powertools.resume-local.v1';
+  const validUuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+  const activeRowSelector = '[data-app-action-sidebar-thread-active="true"][data-app-action-sidebar-thread-id]';
+
+  function currentThread() {
+    const row = document.querySelector(activeRowSelector);
     if (row?.getAttribute('data-app-action-sidebar-thread-host-id') !== 'local') return null;
-    const id = row.getAttribute('data-app-action-sidebar-thread-id')?.replace(/^local:/,'');
-    return valid.test(id) ? id : null;
+    const id = row.getAttribute('data-app-action-sidebar-thread-id')?.replace(/^local:/, '');
+    return validUuid.test(id) ? id : null;
   }
-  function running() {
-    return !!document.querySelector('[data-app-action-sidebar-thread-row] [role="status"][aria-label],button[data-testid="stop-button"],button[aria-label="Stop"],button[aria-label="Остановить"],button[aria-label="停止生成"]');
+
+  function isGenerating() {
+    return Boolean(document.querySelector(
+      '[data-app-action-sidebar-thread-row] [role="status"][aria-label],' +
+      'button[data-testid="stop-button"],' +
+      'button[aria-label="Stop"],' +
+      'button[aria-label="Остановить"],' +
+      'button[aria-label="停止生成"]'
+    ));
   }
-  function restore() {
+
+  function readSavedThread() {
     try {
-      const saved = JSON.parse(localStorage.getItem(key));
-      if (valid.test(saved?.thread) && Date.now() < saved.expires) return saved.thread;
+      const saved = JSON.parse(localStorage.getItem(resumeKey));
+      if (validUuid.test(saved?.thread) && Date.now() < saved.expires) return saved.thread;
     } catch {}
     return null;
   }
-  let pending, request, status = '', last, confirm = false, requestedAt;
-  let choice, confirmed;
-  const targetKey = key + '.target';
-  function savedTarget() {
+
+  function writeSavedThread(threadId) {
     try {
-      const record = JSON.parse(localStorage.getItem(targetKey));
-      if (record && record.expires > Date.now()) return record;
-    } catch {}
-    return null;
-  }
-  function matches(a,b) {
-    return !!a?.userId && !!a.accountId && a.userId===b?.userId && a.accountId===b?.accountId;
-  }
-  function choose(next) {
-    if (pending) return;
-    if (JSON.stringify(choice) !== JSON.stringify(next)) {
-      choice = next;
-      confirm = false;
-      if (!['restart','done','wrong','savedOnly','added','addFailed','addUnavailable'].includes(status)) status = '';
+      if (threadId && validUuid.test(threadId)) {
+        localStorage.setItem(resumeKey, JSON.stringify({ thread: threadId, expires: Date.now() + 86400000 }));
+      } else {
+        localStorage.removeItem(resumeKey);
+      }
+      return true;
+    } catch {
+      return false;
     }
-    render();
   }
-  let switching;
-  function addAccount(event,expectedCli) {
-    if (!event.isTrusted || !enabled || pending || !expectedCli) return;
-    const a=quota.cycleAccount?.();
-    if (!a || running()) { status='busy'; render(); return; }
-    confirm=false;
-    requestedAt=Date.now();
-    pending=crypto.randomUUID();
-    request={id:pending,action:'add',userId:a.userId,accountId:a.accountId,expectedCli};
-    status='starting';
-    render();
+
+  // Real-time CDP WebSocket channel (falls back to sync() polling when not attached).
+  const queue = [];
+  const waiters = new Map();
+  let nextPull = null;
+  let channelConnected = false;
+  let disposed = false;
+  let pollAction = null;
+  let directoryListener = null;
+
+  function applyChannelReply(reply) {
+    if (!reply || typeof reply !== 'object') return;
+    if (reply.directory) directoryListener?.(reply.directory);
+    if (reply.state) applyServerState(reply.state);
   }
-  function quick(event) {
-    if (!event.isTrusted || pending || !enabled || !choice?.quick) return;
-    const a = quota.cycleAccount?.();
-    if (!a || matches(a,choice.target) || running()) { status='busy'; render(); return; }
-    requestedAt=Date.now();
-    pending=crypto.randomUUID();
-    switching={...choice,from:a,thread:thread()};
-    request={id:pending,action:'switchRestart',browser:choice.browser,fromLabel:choice.fromLabel,toLabel:choice.toLabel,userId:a.userId,accountId:a.accountId,
-      expectedCli:choice.expectedCli,target:choice.target,native:choice.native};
-    confirm=false;
-    status='checking';
-    render();
+
+  function dispatch(req) {
+    if (!enabled || disposed) return Promise.resolve(null);
+    if (!channelConnected) {
+      pollAction = req;
+      return Promise.resolve(null);
+    }
+    const token = crypto.randomUUID();
+    const message = { ...req, token };
+    return new Promise(resolve => {
+      const timer = setTimeout(() => {
+        if (waiters.has(token)) {
+          waiters.delete(token);
+          resolve(null);
+        }
+      }, 30000);
+      waiters.set(token, reply => {
+        clearTimeout(timer);
+        applyChannelReply(reply);
+        resolve(reply);
+      });
+      if (nextPull) {
+        const pull = nextPull;
+        nextPull = null;
+        pull(message);
+      } else {
+        queue.push(message);
+      }
+    });
   }
-  function render() {
-    const resume = restore();
-    const a = quota.cycleAccount?.();
-    const busy = !!pending;
-    const saved = savedTarget();
-    const desktop = choice?.desktop;
-    const target = switching?.target || (choice?.quick || desktop ? choice.target : saved);
-    const verified = matches(a,target);
-    const mismatch = el('login').dataset?.mismatch === 'true' && !choice?.expectedCli;
-    const message = !enabled ? 'unavailable' : status || (mismatch && 'mismatch') || (!a ? 'unknown' : running() ? 'busy' : 'ready');
-    const guided = !choice?.quick && !busy && !confirm && !status && (desktop || (saved && !choice?.target && !status));
-    el('status').textContent = t(guided ? (status==='storage' ? 'storage' : verified ? 'done' : 'desktopGuide') : message);
-    el('identity').textContent = choice?.managed && !choice?.target ? i18n.t('nav.accounts') : switching?.label || choice?.label || t('login');
-    if (el('reload')) el('reload').hidden = true;
-    el('login').hidden = !!choice?.managed && !choice?.target;
-    el('login').disabled = busy || !a || (desktop ? false : (!enabled || mismatch || running()));
-    el('login').textContent = t(choice?.browser ? 'browserSwitch' : choice?.quick ? 'quick' : desktop ? 'prepare' : confirm ? (choice?.native ? 'switchNow' : 'confirm') : 'login');
-    el('cancel').hidden = switching ? status!=='browser' : !confirm && !busy;
-    el('cancel').disabled = status === 'checking' || status === 'waiting';
-    el('resume').hidden = !resume;
-    el('resume').disabled = !!pending || status === 'restart' || (!!target && !verified);
-    el('forget').hidden = !resume || busy;
+
+  function exchange(reply) {
+    channelConnected = true;
+    if (reply?.token && waiters.has(reply.token)) {
+      const finish = waiters.get(reply.token);
+      waiters.delete(reply.token);
+      finish(reply);
+    }
+    if (disposed) return Promise.resolve(null);
+    if (queue.length) return Promise.resolve(queue.shift());
+    return new Promise(resolve => { nextPull = resolve; });
   }
-  el('login').onclick = event => {
-    if (choice?.quick) return quick(event);
-    if (event.isTrusted && choice?.desktop && !pending) {
-      const id = thread();
-      if (!id) { el('status').textContent = t('noThread'); return; }
-      const expires = Date.now()+86400000;
-      try {
-        localStorage.setItem(targetKey,JSON.stringify({...choice.target,expires}));
-        localStorage.setItem(key,JSON.stringify({thread:id,expires}));
-      } catch { status='storage'; render(); return; }
+
+  let pending = null; // { id, action, targetId, targetLabel }
+  let busyConfirm = null; // { targetId, targetLabel }
+  let status = '';
+  let heading = '';
+  let lastStateSig = '';
+  let lastObservedSig = '';
+  let resumedSwitchId = '';
+
+  function openLocalThread(threadId, retriesLeft = 0, silent = false) {
+    if (!validUuid.test(threadId || '')) return false;
+    const row = document.querySelector(
+      '[data-app-action-sidebar-thread-host-id="local"][data-app-action-sidebar-thread-id="local:' + threadId + '"],' +
+      '[data-app-action-sidebar-thread-host-id="local"][data-app-action-sidebar-thread-id="' + threadId + '"]'
+    );
+    if (currentThread() === threadId) {
+      writeSavedThread(null);
+      close?.();
+      return true;
+    }
+    if (row) {
+      writeSavedThread(null);
+      close?.();
+      row.click();
+      return true;
+    }
+    if (retriesLeft > 0) {
+      setTimeout(() => {
+        if (!disposed) openLocalThread(threadId, retriesLeft - 1, silent);
+      }, 500);
+      return false;
+    }
+    if (!silent) {
+      status = 'localMissing';
       render();
-      el('status').textContent=t('savedGuide');
-      return;
     }
-    if (!event.isTrusted || !enabled || (el('login').dataset?.mismatch === 'true' && !choice?.expectedCli) || pending || running()) return;
-    const a = quota.cycleAccount?.();
-    if (!a) return;
-    if (!confirm) {
-      confirmed = {userId:a.userId,accountId:a.accountId};
-      confirm = true; status = choice?.native ? 'nativeWarning' : 'warning'; render(); return;
+    return false;
+  }
+
+  function applyServerState(result) {
+    if (!result || typeof result !== 'object') return;
+    const sig = JSON.stringify([result.id, result.status, result.at]);
+    if (sig === lastStateSig) return;
+    lastStateSig = sig;
+
+    const activeStatuses = ['starting', 'browser', 'checking', 'restarting', 'verifying'];
+    if (activeStatuses.includes(result.status)) {
+      pending = {
+        id: result.id,
+        action: result.action,
+        targetId: result.targetId || null,
+        targetLabel: result.targetLabel || heading || ''
+      };
+      busyConfirm = null;
+      status = result.status;
+      if (result.targetLabel) heading = result.targetLabel;
+    } else {
+      if (pending && (!result.id || result.id === pending.id)) pending = null;
+      status = result.status === 'done' && result.auto ? 'doneAuto' : (result.status || '');
+      if (result.email && result.status === 'added') heading = result.email;
+      if (result.status === 'done' && result.id && result.id !== resumedSwitchId) {
+        resumedSwitchId = result.id;
+        const threadToOpen = result.threadId || readSavedThread();
+        if (threadToOpen && !isGenerating()) {
+          openLocalThread(threadToOpen, 10, true);
+        }
+      }
+      if (['wrong', 'switchFailed', 'restartFailed', 'missingCredential', 'exchangeFailed', 'addFailed'].includes(result.status)) {
+        showStatus?.();
+      }
     }
-    if (confirmed.userId !== a.userId || confirmed.accountId !== a.accountId) {
-      confirm=false; status='mismatch'; render(); return;
+    render();
+  }
+
+  function render() {
+    const banner = el('banner');
+    const identityEl = el('identity');
+    const statusEl = el('status');
+    const forceBtn = el('force');
+    const cancelBtn = el('cancel');
+    const resumeBtn = el('resume');
+    const forgetBtn = el('forget');
+    const resume = readSavedThread();
+
+    const activeOp = Boolean(pending);
+    const hasBusyConfirm = Boolean(busyConfirm);
+    const showBanner = Boolean(status || activeOp || hasBusyConfirm || resume);
+    if (banner) {
+      banner.hidden = !showBanner;
+      banner.dataset.state = status || (hasBusyConfirm ? 'busy' : '');
     }
-    confirm = false;
-    const current = thread();
-    if (current) {
-      try { localStorage.removeItem(targetKey); localStorage.setItem(key, JSON.stringify({thread:current,expires:Date.now()+86400000})); }
-      catch { status = 'storage'; render(); return; }
+    if (identityEl) {
+      identityEl.textContent = hasBusyConfirm
+        ? (busyConfirm.targetLabel || i18n.t('nav.accounts'))
+        : (heading || i18n.t('nav.accounts'));
     }
-    requestedAt = Date.now();
-    pending = crypto.randomUUID();
-    request = {id:pending, action:'login', ...confirmed, expectedCli:choice?.expectedCli,
-      target:choice?.target, native:choice?.native};
+    if (statusEl) {
+      statusEl.textContent = !enabled
+        ? t('unavailable')
+        : hasBusyConfirm
+          ? t('busy')
+          : (status ? t(status) : '');
+    }
+    if (forceBtn) {
+      forceBtn.hidden = !hasBusyConfirm;
+      forceBtn.disabled = activeOp;
+    }
+    if (cancelBtn) {
+      const canCancel = hasBusyConfirm || ['starting', 'browser'].includes(status);
+      cancelBtn.hidden = !canCancel;
+      cancelBtn.disabled = ['checking', 'restarting', 'verifying'].includes(status);
+    }
+    if (resumeBtn) {
+      resumeBtn.hidden = !resume || activeOp;
+      resumeBtn.disabled = activeOp;
+    }
+    if (forgetBtn) {
+      const canDismiss = Boolean(resume) || (!activeOp && !hasBusyConfirm && Boolean(status));
+      forgetBtn.hidden = !canDismiss;
+    }
+  }
+
+  function switchTo(event, target, { force = false } = {}) {
+    if (!enabled || pending || !target?.id) return false;
+    if (event && event.isTrusted === false) return false;
+    const label = target.alias || target.email || target.label || target.id;
+    if (!force && isGenerating()) {
+      busyConfirm = { targetId: target.id, targetLabel: label };
+      status = 'busy';
+      heading = label;
+      render();
+      showStatus?.();
+      return false;
+    }
+    busyConfirm = null;
+    const thread = currentThread();
+    if (thread) writeSavedThread(thread);
+    const reqId = crypto.randomUUID();
+    pending = { id: reqId, action: 'switch', targetId: target.id, targetLabel: label };
+    heading = label;
+    status = 'restarting';
+    render();
+    void dispatch({
+      id: reqId,
+      action: 'switch',
+      targetId: target.id,
+      thread,
+      force: Boolean(force)
+    });
+    return true;
+  }
+
+  function addAccount(event, { alias = '', note = '', expiresAt = '', targetId = null, label = '' } = {}) {
+    if (!enabled || pending) return false;
+    if (event && event.isTrusted === false) return false;
+    busyConfirm = null;
+    const reqId = crypto.randomUUID();
+    pending = { id: reqId, action: targetId ? 'reauth' : 'add', targetId, targetLabel: label || alias || t('add') };
+    heading = label || alias || t('add');
     status = 'starting';
     render();
-  };
-  el('cancel').onclick = event => {
-    if (!event.isTrusted) return;
-    confirm = false;
-    if (['login','add'].includes(request?.action)) {
-      request = pending = null;
-      status = 'cancelled';
-    } else if (pending) request = {id:pending, action:'cancel'};
-    else status = '';
-    render();
-  };
-  el('forget').onclick = () => {
-    try { localStorage.removeItem(key); localStorage.removeItem(targetKey); } catch {}
-    render();
-  };
-  el('resume').onclick = event => {
-    const resume = restore();
-    if (!event.isTrusted || el('resume').disabled || !resume || pending || status === 'restart') return;
-    openLocal(resume);
-  };
-  function openLocal(resume) {
-    const row = document.querySelector('[data-app-action-sidebar-thread-host-id="local"][data-app-action-sidebar-thread-id="local:' + resume + '"],[data-app-action-sidebar-thread-host-id="local"][data-app-action-sidebar-thread-id="' + resume + '"]');
-    if (thread() === resume) return close();
-    if (row) { close(); row.click(); }
-    else {
-      const link = document.createElement('a');
-      link.href = 'codex://threads/' + resume;
-      link.click();
-    }
-  };
-  function sync(result) {
-    const saved=savedTarget();
-    if (saved?.requestId && result?.status==='launched' && saved.requestId===result.id &&
-        saved.autoUntil>Date.now() && quota.cycleAccount?.()) {
-      try {
-        localStorage.setItem(targetKey,JSON.stringify({...saved,autoUntil:0}));
-        status=matches(quota.cycleAccount(),saved) ? 'done' : 'restart';
-        if (status==='done' && restore() && !running()) openLocal(restore());
-        if (status==='restart') showStatus?.();
-      } catch { status='storage'; }
-    }
-    if (switching) {
-      const a=quota.cycleAccount?.();
-      if (result?.id===pending && ['restarting','restartFailed'].includes(result.status)) {
-        status=result.status;
-      } else if (running() || !matches(a,switching.from) || thread()!==switching.thread) {
-        status='busy';
-        const cancel={id:pending,action:'cancel'};
-        switching=pending=request=null;
-        render();
-        return cancel;
-      } else if (result?.id===pending && result.status==='prepared' && matches(result.after,switching.target)) {
-        const expires=Date.now()+86400000;
-        try {
-          localStorage.setItem(targetKey,JSON.stringify({...switching.target,expires,requestId:pending,autoUntil:Date.now()+120000}));
-          if (switching.thread) localStorage.setItem(key,JSON.stringify({thread:switching.thread,expires}));
-          else localStorage.removeItem(key);
-          status='restarting';
-          render();
-          return {id:pending,action:'restart'};
-        } catch { status='storage'; }
-      } else if (result?.id===pending) status=result.status;
-      else if (Date.now()-requestedAt>30000) status='failed';
-      if (!['checking','starting','confirmRestart','browser','restarting'].includes(status)) {
-        switching=pending=request=null;
-        render();
-        return;
-      }
-      const out=request;
-      request=null;
-      render();
-      return out;
-    }
-    if (pending && result?.id !== pending && Date.now() - requestedAt > 20000) {
-      pending = request = null;
-      status = 'failed';
-    }
-    if (result && result.id === pending) {
-      if (result.status === 'signed' && (last?.id !== result.id || last?.status !== 'signed')) {
-        quota.refreshIdentity?.()?.catch(() => {});
-      }
-      last = result;
-      status = result.status;
-      if (status === 'signed') {
-        const a = quota.cycleAccount?.();
-        status = a && a.userId === result.after.userId && a.accountId === result.after.accountId
-          ? 'done' : Date.now() - result.at > 15000 ? 'restart' : 'waiting';
-      }
-      if (!['browser','starting','checking','waiting'].includes(status)) pending = null;
-    }
-    if (status === 'done' && last?.after) {
-      const now = quota.cycleAccount?.();
-      if (now?.userId !== last.after.userId || now?.accountId !== last.after.accountId) status='';
-    }
-    if (status === 'restart' && saved && matches(quota.cycleAccount?.(),saved)) status='done';
-    if (status === 'restart' && last?.after) {
-      const a = quota.cycleAccount?.();
-      if (a?.userId === last.after.userId && a.accountId === last.after.accountId) status = 'done';
-    }
-    const out = request;
-    request = null;
-    if (['login','add'].includes(out?.action) && running()) {
-      pending = null;
+    showStatus?.();
+    void dispatch({
+      id: reqId,
+      action: targetId ? 'reauth' : 'add',
+      alias: String(alias || '').trim(),
+      note: String(note || '').trim(),
+      expiresAt: String(expiresAt || '').trim(),
+      targetId
+    });
+    return true;
+  }
+
+  function cancel(event) {
+    if (event && event.isTrusted === false) return;
+    if (busyConfirm) {
+      busyConfirm = null;
       status = '';
+      heading = '';
       render();
       return;
     }
+    if (pending) {
+      const cancelId = pending.id;
+      void dispatch({ id: cancelId, action: 'cancel' });
+      pending = null;
+      status = 'cancelled';
+      render();
+    }
+  }
+
+  function refreshQuotas(targetId = null) {
+    if (!enabled) return Promise.resolve(null);
+    return dispatch({ action: 'refresh', targetId });
+  }
+
+  function setAlias(targetId, alias) {
+    if (!enabled || !targetId) return Promise.resolve(null);
+    return dispatch({ action: 'setAlias', targetId, alias });
+  }
+
+  function setMeta(targetId, patch = {}) {
+    if (!enabled || !targetId) return Promise.resolve(null);
+    return dispatch({ action: 'setMeta', targetId, ...patch });
+  }
+
+  function migrateEncryption() {
+    if (!enabled) return Promise.resolve(null);
+    return dispatch({ action: 'migrateEncryption' });
+  }
+
+  function proxyGet() {
+    if (!enabled) return Promise.resolve(null);
+    return dispatch({ action: 'proxyGet' });
+  }
+
+  function proxySave(patch = {}) {
+    if (!enabled) return Promise.resolve(null);
+    return dispatch({ action: 'proxySave', ...patch });
+  }
+
+  function proxyDetect() {
+    if (!enabled) return Promise.resolve(null);
+    return dispatch({ action: 'proxyDetect' });
+  }
+
+  function proxyTest(url = '') {
+    if (!enabled) return Promise.resolve(null);
+    return dispatch({ action: 'proxyTest', url });
+  }
+
+  function proxyApplyRestart(patch = {}) {
+    if (!enabled) return Promise.resolve(null);
+    return dispatch({ action: 'proxyApplyRestart', ...patch });
+  }
+
+  function setDisabled(targetId, disabled) {
+    if (!enabled || !targetId) return Promise.resolve(null);
+    return dispatch({ action: 'setDisabled', targetId, disabled: Boolean(disabled) });
+  }
+
+  function removeAccount(targetId) {
+    if (!enabled || !targetId) return Promise.resolve(null);
+    return dispatch({ action: 'remove', targetId });
+  }
+
+  function setAutoSwitch(patch) {
+    if (!enabled) return Promise.resolve(null);
+    return dispatch({ action: 'setAutoSwitch', ...patch });
+  }
+
+  function pushDesktopObservation(force = false) {
+    if (!enabled || disposed) return;
+    const a = quota.cycleAccount?.();
+    if (!a?.userId || !a.accountId) return;
+    const prof = quota.desktopProfile?.() || {};
+    const running = isGenerating();
+    const obs = {
+      action: 'syncDesktop',
+      userId: a.userId,
+      accountId: a.accountId,
+      email: prof.email || '',
+      plan: prof.plan || '',
+      five: a.five || null,
+      week: a.week || null,
+      observed: a.observed || null,
+      running,
+      thread: currentThread()
+    };
+    const sig = JSON.stringify([obs.userId, obs.accountId, obs.email, obs.plan, obs.five, obs.week, obs.running]);
+    if (!force && sig === lastObservedSig) return;
+    lastObservedSig = sig;
+    if (channelConnected) {
+      void dispatch(obs);
+    } else if (!pollAction) {
+      pollAction = obs;
+    }
+  }
+
+  if (el('force')) {
+    el('force').onclick = event => {
+      if (!busyConfirm) return;
+      const target = { id: busyConfirm.targetId, alias: busyConfirm.targetLabel };
+      switchTo(event, target, { force: true });
+    };
+  }
+  if (el('cancel')) {
+    el('cancel').onclick = event => cancel(event);
+  }
+  if (el('resume')) {
+    el('resume').onclick = event => {
+      if (event && event.isTrusted === false) return;
+      const saved = readSavedThread();
+      if (saved) openLocalThread(saved);
+    };
+  }
+  if (el('forget')) {
+    el('forget').onclick = () => {
+      writeSavedThread(null);
+      if (!pending) {
+        status = '';
+        heading = '';
+        busyConfirm = null;
+        void dispatch({ action: 'clearStatus' });
+      }
+      render();
+    };
+  }
+
+  const unsubQuota = quota.subscribe?.(() => pushDesktopObservation(false));
+
+  function sync(result) {
+    if (result) applyServerState(result);
+    pushDesktopObservation(false);
     render();
+    const out = pollAction;
+    pollAction = null;
     return out;
   }
+
   render();
-  return {sync, render, choose, quick, addAccount, reset() { if (confirm) { confirm = false; status = ''; } }};
+
+  return {
+    sync,
+    render,
+    switchTo,
+    addAccount,
+    cancel,
+    refreshQuotas,
+    setAlias,
+    setMeta,
+    migrateEncryption,
+    proxyGet,
+    proxySave,
+    proxyDetect,
+    proxyTest,
+    proxyApplyRestart,
+    setDisabled,
+    removeAccount,
+    setAutoSwitch,
+    setDirectoryListener(fn) { directoryListener = fn; },
+    getState() { return { pending, status, heading, busyConfirm }; },
+    reset() {
+      if (busyConfirm) {
+        busyConfirm = null;
+        status = '';
+        render();
+      }
+    },
+    channel: { exchange },
+    dispose() {
+      disposed = true;
+      try { unsubQuota?.(); } catch {}
+      if (nextPull) {
+        const pull = nextPull;
+        nextPull = null;
+        pull(null);
+      }
+      waiters.clear();
+    }
+  };
 }
