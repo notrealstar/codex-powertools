@@ -145,6 +145,7 @@ export const MESSAGES = {
     'settings.language.auto': '跟随 Codex',
     'settings.language.zhCN': '简体中文',
     'settings.language.en': 'English',
+    'settings.language.ru': 'Русский',
 
     'settings.composer.title': '输入框流光',
     'settings.composer.workingTitle': '工作时',
@@ -403,6 +404,7 @@ export const MESSAGES = {
     'settings.language.auto': 'Follow Codex',
     'settings.language.zhCN': '简体中文',
     'settings.language.en': 'English',
+    'settings.language.ru': 'Русский',
 
     'settings.composer.title': 'Composer beam',
     'settings.composer.workingTitle': 'While working',
@@ -517,6 +519,265 @@ export const MESSAGES = {
     'updates.msg.reasonExited': 'New version exited before verification completed',
     'updates.msg.reasonTimeout': 'New version startup or mount timed out',
     'updates.msg.reasonStopped': 'New version stopped before verification completed'
+  },
+  ru: {
+    'nav.aria': 'Разделы панели',
+    'nav.overview': 'Обзор',
+    'nav.requests': 'Запросы',
+    'nav.quota': 'Лимиты',
+    'nav.settings': 'Настройки',
+
+    'entry.updateReady': 'Codex Powertools · Доступно обновление',
+
+    'overview.usageScopeAria': 'Источники данных',
+    'overview.usageCurrentOnline': 'Онлайн-режим',
+    'overview.usageCurrentOffline': 'Офлайн-режим',
+    'overview.usageTotal': 'Всего на устройстве',
+    'overview.periodAria': 'Период',
+    'overview.period.quotaWeek': 'Текущий недельный лимит',
+    'overview.period.today': 'Сегодня',
+    'overview.period.rolling': 'За 24 часа',
+    'overview.period.week': 'На этой неделе',
+    'overview.period.month': 'В этом месяце',
+    'overview.period.last30': 'За 30 дней',
+    'overview.period.custom': 'Свой период',
+    'overview.customDateAria': 'Выбранный период, {range}',
+    'overview.datePickerAria': 'Выбрать период',
+    'overview.prevMonth': 'Предыдущий месяц',
+    'overview.monthAria': 'Месяц',
+    'overview.yearAria': 'Год',
+    'overview.nextMonth': 'Следующий месяц',
+    'overview.selectDateAria': 'Выбрать дату',
+    'overview.pickStartDate': 'Начальная дата',
+    'overview.pickEndDate': 'Конечная дата',
+    'overview.usageReportAria': 'Статистика использования',
+
+    'overview.tile.responses': 'Получено ответов',
+    'overview.tile.responsesDetail': 'Без повторов по ID ответа',
+    'overview.tile.totalTokens': 'Всего токенов',
+    'overview.tile.tokensDetail': 'Ввод {input} · Вывод {output}',
+    'overview.tile.cacheHit': 'Доля ввода из кэша',
+    'overview.tile.cachedDetail': 'Токенов из кэша — {cached}',
+
+    'overview.heatmapTitle': 'Карта расхода токенов',
+    'overview.scaleAria': 'Шкала активности',
+    'overview.scaleLess': 'Меньше',
+    'overview.scaleMore': 'Больше',
+    'overview.calendarAria': 'Активность по времени',
+    'overview.granularity': '≈ {value} {unit} на ячейку',
+    'overview.heatTip': '{interval} · Токенов — {tokens}',
+    'overview.unit.day': 'д',
+    'overview.unit.hour': 'ч',
+    'overview.unit.minute': 'мин',
+    'overview.unit.second': 'с',
+    'overview.unit.ms': 'мс',
+
+    'overview.modelsTitle': 'Расход по моделям',
+    'overview.sortedByTokens': 'По числу токенов',
+    'overview.tokensLabel': 'Токены',
+    'overview.otherModels': 'Другие модели',
+    'overview.moreModelsAria': 'Показать остальные модели',
+    'overview.emptyModels': 'За этот период нет данных по моделям.',
+    'overview.quotaSnapshotTitle': 'Состояние лимитов',
+    'overview.projectsTitle': 'Расход по проектам',
+    'overview.projectLegendAria': 'Цвета моделей',
+    'overview.moreProjectsAria': 'Показать остальные проекты',
+    'overview.emptyProjects': 'За этот период нет данных по проектам.',
+    'overview.projectBreakdownItem': '{name} · Токенов — {tokens}',
+    'overview.listSeparator': ', ',
+    'overview.modelStatsTitle': 'Данные по моделям',
+    'overview.moreModelStatsAria': 'Показать статистику остальных моделей',
+
+    'table.model': 'Модель',
+    'table.requests': 'Запросы',
+    'table.input': 'Ввод',
+    'table.cacheHit': 'Из кэша',
+    'table.output': 'Вывод',
+    'table.totalTokens': 'Всего токенов',
+    'table.time': 'Время',
+    'table.modelThread': 'Модель / чат',
+    'table.cacheRead': 'Из кэша',
+    'table.hitRate': 'Доля из кэша',
+
+    'requests.sectionAria': 'Журнал запросов',
+    'requests.searchPlaceholder': 'Поиск по запросам, чатам и моделям',
+    'requests.searchAria': 'Поиск запросов',
+    'requests.filterModelAria': 'Фильтр по модели',
+    'requests.filterThreadAria': 'Фильтр по чату',
+    'requests.filterCacheAria': 'Фильтр по кэшу',
+    'requests.allModels': 'Все модели',
+    'requests.allThreads': 'Все чаты',
+    'requests.allRecords': 'Все записи',
+    'requests.cacheDrop': 'Снижение доли кэша',
+    'requests.emptyFiltered': 'По заданным фильтрам запросов нет.',
+    'requests.emptyAll': 'За 31 день нет запросов с ID ответа.',
+    'requests.prevPage': 'Назад',
+    'requests.nextPage': 'Далее',
+    'requests.pagerRange': 'За 31 день · {start}–{end} из {total}',
+    'requests.pagerEmpty': 'За 31 день · Всего записей — {total}',
+
+    'quota.sectionAria': 'История лимитов',
+    'sidebarQuota.days': '{n} д',
+    'sidebarQuota.hours': '{n} ч',
+    'sidebarQuota.minutes': '{n} мин',
+    'sidebarQuota.reset': 'Сброс через {time}',
+    'sidebarQuota.pending': 'Обновление',
+    'sidebarQuota.unknown': 'Время сброса неизвестно',
+    'quota.window5h': 'Лимит на 5 часов',
+    'quota.windowWeekly': 'Недельный лимит',
+    'quota.windowMinutes': 'Лимит на {minutes} мин',
+    'quota.windowGeneric': 'Период лимита',
+    'quota.remaining': 'Осталось {percent}%',
+    'quota.remainingAtSample': 'На момент замера оставалось {percent}%',
+    'quota.remainingAria': '{title} — остаток в процентах',
+    'quota.resetsAt': 'Сброс {time}',
+    'quota.expiredAt': 'Время сброса прошло · {time}',
+    'quota.noResetTime': 'Время сброса не указано',
+    'quota.sampledAt': 'Замер {time}',
+    'quota.syncedAt': 'Синхронизация {time}',
+    'cycle.title': 'Автоматически начинать следующий 5-часовой период',
+    'cycle.desc': 'После сброса отправлять один временный запрос за счёт лимита подписки. Оставьте Codex и Powertools запущенными.',
+    'cycle.unavailable': 'Ожидание 5-часового периода для этого аккаунта',
+    'cycle.offline': 'Нужны подключение Codex к сети и фоновая служба',
+    'cycle.scheduled': 'Следующая проверка — {time}',
+    'cycle.account': 'В CLI и приложении выбраны разные аккаунты',
+    'cycle.blocked': 'Лимит подписки недоступен. Запросы приостановлены.',
+    'cycle.sent': 'Запрос отправлен. Следующая проверка — {time}',
+    'cycle.unconfirmed': 'Попытка отправки выполнена. Ожидание нового периода.',
+    'cycle.error': 'Не удалось связаться с Codex CLI или выполнить запрос',
+    'cycle.storage': 'Не удалось сохранить настройку',
+    'quota.empty': 'В локальных журналах нет данных о лимитах.',
+
+    'footer.currentOnline': 'Локальные данные онлайн-режима',
+    'footer.currentOffline': 'Локальные данные офлайн-режима',
+    'footer.total': 'Локальные данные с учётом предпросмотра',
+    'footer.partial': 'Часть записей пропущена',
+
+    'common.unknownModel': 'Неизвестная модель',
+    'common.unknownProject': 'Неизвестный проект',
+
+    'settings.sectionAria': 'Настройки',
+    'settings.language.title': 'Язык интерфейса',
+    'settings.language.desc': 'По умолчанию используется язык Codex. Можно выбрать другой язык вручную.',
+    'settings.language.aria': 'Выбрать язык интерфейса',
+    'settings.language.auto': 'Как в Codex',
+    'settings.language.zhCN': '简体中文',
+    'settings.language.en': 'English',
+    'settings.language.ru': 'Русский',
+
+    'settings.composer.title': 'Подсветка поля ввода',
+    'settings.composer.workingTitle': 'Во время работы',
+    'settings.composer.desc': 'Световая полоса движется по краю поля ввода.',
+    'settings.composer.optionsAria': 'Параметры подсветки поля ввода',
+    'settings.composer.palettesAria': 'Палитра подсветки поля ввода',
+    'settings.composer.speedAria': 'Скорость подсветки поля ввода',
+    'settings.composer.sample': 'Напишите сообщение Codex…',
+    'settings.composerEffect.title': 'Эффекты поля ввода',
+    'settings.composerEffect.idleTitle': 'В режиме ожидания',
+    'settings.composerEffect.enableAria': 'Включить эффекты в режиме ожидания',
+    'settings.composerEffect.desc': 'Посмотрите эффект перед включением.',
+    'settings.composerEffect.selection': 'Эффект',
+    'settings.composerEffect.pixels': 'Пиксельная волна',
+    'settings.composerEffect.buddy': 'Терминальный друг',
+    'settings.composerEffect.buddySize': 'Размер персонажа',
+    'settings.composerEffect.buddyHint': 'Дождитесь, пока друг прокатится, и подведите курсор, чтобы поздороваться.',
+    'settings.composerEffect.previewHint': 'Подвигайте курсором, затем наведите его на кнопку отправки.',
+
+    'activeThreads.unread': 'Непрочитанные',
+    'settings.codex.title': 'Ссылки на чаты Codex в Antigravity',
+    'settings.codex.desc': 'Введите @codex- в Antigravity, чтобы найти локальный чат Codex и добавить ссылку.',
+    'settings.codex.unavailable': 'Порт CDP не найден. Запустите Antigravity и включите CDP.',
+    'settings.codex.failed': 'Не удалось сохранить настройку. Попробуйте ещё раз.',
+    'settings.agy.title': 'Ссылки на чаты Antigravity',
+    'settings.agy.desc': 'Введите @agy- для поиска по локальным проектам и чатам. Выбранный фрагмент сохранится на устройстве, а ссылка на файл появится в черновике.',
+    'settings.activeThreads.title': 'Группировать активные чаты',
+    'settings.activeThreads.desc': 'Показывать под Powertools в боковой панели чаты в работе, ожидающие действий и непрочитанные.',
+    'settings.sidebar.title': 'Эффекты чатов в боковой панели',
+    'settings.sidebar.desc': 'Подсвечивать чаты во время работы анимированным свечением.',
+    'settings.sidebar.optionsAria': 'Параметры эффектов чатов',
+    'settings.sidebar.style': 'Стиль подсветки',
+    'settings.sidebar.styleSweep': 'Полоса снизу',
+    'settings.sidebar.stylePulseInner': 'Внутренняя пульсация',
+    'settings.sidebar.stylePulseOutside': 'Пульсирующий ореол',
+    'settings.sidebar.palettesAria': 'Палитра подсветки чатов',
+    'settings.sidebar.speedAria': 'Скорость подсветки чатов',
+    'settings.sidebar.sampleTitle': 'Настройка подсветки и боковой панели (пример)',
+    'settings.sidebar.sampleTime': 'Только что',
+
+    'settings.appearance.palette': 'Палитра',
+    'settings.appearance.customColors': 'Своя палитра',
+    'settings.appearance.speed': 'Скорость',
+    'settings.appearance.previewStart': 'Посмотреть в рабочей области',
+    'settings.appearance.previewStop': 'Завершить просмотр',
+    'settings.appearance.colorStopAria': 'Цветовая точка {index}',
+    'settings.appearance.storageFailed': 'В этом окне сохранить настройки нельзя. Изменения применены временно.',
+    'settings.palette.sync': 'Как у поля ввода',
+    'settings.palette.accent': 'Codex',
+    'settings.palette.gemini': 'Gemini',
+    'settings.palette.aurora': 'Северное сияние',
+    'settings.palette.colorful': 'Радуга',
+    'settings.palette.neon': 'Неон',
+    'settings.palette.quota': 'Лимит',
+    'settings.palette.custom': 'Своя',
+
+    'settings.powerSlider.title': 'Частицы на ползунке',
+    'settings.powerSlider.desc': 'Включить градиентное свечение и частицы на ползунке выбора модели.',
+    'settings.powerSlider.sampleAria': 'Предпросмотр частиц на ползунке',
+    'settings.powerSlider.effortAria': 'Предпросмотр уровня рассуждений',
+    'settings.powerSlider.tier0': 'Низкий',
+    'settings.powerSlider.tier1': 'Средний',
+    'settings.powerSlider.tier2': 'Высокий',
+    'settings.powerSlider.tier3': 'Максимальный',
+    'settings.powerSlider.fastMode': 'Быстрый режим',
+
+    'settings.update.title': 'Обновление программы',
+    'settings.update.currentVersion': 'Текущая версия',
+    'settings.update.check': 'Проверить обновления',
+    'settings.update.noticeAvailable': 'Доступна версия Powertools v{version}',
+    'settings.update.noticeReady': 'Версия Powertools v{version} готова',
+    'settings.update.viewUpdate': 'Посмотреть обновление',
+    'settings.update.dismissNotice': 'Скрыть уведомление об обновлении',
+    'settings.update.autoLabel': 'Загружать обновления автоматически',
+    'settings.update.autoDesc': 'Загружать и проверять новые версии в фоне. Перед установкой потребуется подтверждение.',
+    'settings.update.download': 'Скачать обновление',
+    'settings.update.apply': 'Установить обновление',
+    'settings.update.updateNow': 'Нажмите для обновления',
+    'settings.update.confirmRestart': 'Проверить и перезапустить',
+    'settings.update.defer': 'При следующем запуске',
+    'settings.update.restart': 'Перезапустить Codex',
+    'settings.update.restartConfirm': 'Закрыть и снова открыть Codex? Текущие задачи могут прерваться.',
+    'settings.update.devMode': 'Локальный режим разработки',
+    'settings.update.processing': 'Обработка…',
+    'settings.update.cancel': 'Отмена',
+    'settings.update.notes': 'Что нового в v{version}',
+    'settings.update.loadingNotes': 'Загрузка описания…',
+    'settings.update.noNotes': 'Описание версии отсутствует',
+    'settings.update.applying': 'Установка обновления…',
+    'settings.update.restarting': 'Перезапуск Codex…',
+
+    'updates.msg.ready': 'Обновление готово',
+    'updates.msg.available': 'Доступна новая версия',
+    'updates.msg.checking': 'Проверка обновлений…',
+    'updates.msg.upToDate': 'Установлена последняя версия',
+    'updates.msg.noReleases': 'Публичных выпусков пока нет',
+    'updates.msg.downloading': 'Загрузка и проверка…',
+    'updates.msg.validating': 'Ожидание проверки подключения новой версии',
+    'updates.msg.deferred': 'Обновление установится после выхода из Codex',
+    'updates.msg.applied': 'Обновление установлено',
+    'updates.msg.verifyingMount': 'Проверка подключения новой версии',
+    'updates.msg.httpError': 'Сервис обновлений вернул HTTP {status}',
+    'updates.msg.tooLarge': 'Файл обновления слишком большой',
+    'updates.msg.signatureInvalid': 'Не удалось проверить подпись выпуска',
+    'updates.msg.manifestInvalid': 'Некорректный манифест выпуска',
+    'updates.msg.versionInvalid': 'Некорректный номер версии',
+    'updates.msg.nodeTooOld': 'Требуется Node.js {version} или новее',
+    'updates.msg.checksumFailed': 'Не удалось проверить пакет обновления',
+    'updates.msg.packageIncomplete': 'Пакет обновления неполный',
+    'updates.msg.invalidPath': 'Некорректный путь к пакету обновления',
+    'updates.msg.recovered': 'Ошибка обновления. Восстановлена предыдущая версия. Причина — {reason}',
+    'updates.msg.reasonExited': 'Новая версия завершила работу до окончания проверки',
+    'updates.msg.reasonTimeout': 'Истекло время запуска или подключения новой версии',
+    'updates.msg.reasonStopped': 'Новая версия остановлена до окончания проверки'
   }
 };
 
@@ -524,6 +785,7 @@ export function normalizeLocale(raw) {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim().replace(/_/g, '-');
   if (!trimmed || /^(?:auto|system|default)$/i.test(trimmed)) return null;
+  if (/^ru(?:-[a-z0-9]+)*$/i.test(trimmed)) return 'ru';
   if (/^zh(?:-[a-z0-9]+)*$/i.test(trimmed)) return 'zh-CN';
   return 'en';
 }
@@ -582,6 +844,7 @@ export function installI18n(messages, initialHostLocale) {
     if (typeof raw !== 'string') return null;
     const trimmed = raw.trim().replace(/_/g, '-');
     if (!trimmed || /^(?:auto|system|default)$/i.test(trimmed)) return null;
+    if (/^ru(?:-[a-z0-9]+)*$/i.test(trimmed)) return 'ru';
     if (/^zh(?:-[a-z0-9]+)*$/i.test(trimmed)) return 'zh-CN';
     return 'en';
   }
@@ -589,7 +852,7 @@ export function installI18n(messages, initialHostLocale) {
   function loadPreference() {
     try {
       const value = localStorage.getItem(storageKey);
-      if (value === 'auto' || value === 'zh-CN' || value === 'en') return value;
+      if (value === 'auto' || value === 'zh-CN' || value === 'en' || value === 'ru') return value;
     } catch {}
     return 'auto';
   }
@@ -611,6 +874,7 @@ export function installI18n(messages, initialHostLocale) {
       for (const sample of samples) {
         const text = typeof sample === 'string' ? sample.trim() : '';
         if (!text) continue;
+        if (/[а-яё]{2,}/i.test(text)) return 'ru';
         if (/[\u3400-\u9fff]/.test(text)) hasCjk = true;
         else if (/[A-Za-z]{2,}/.test(text)) hasLatin = true;
       }
@@ -661,7 +925,7 @@ export function installI18n(messages, initialHostLocale) {
   }
 
   function setPreference(nextPref) {
-    const valid = nextPref === 'zh-CN' || nextPref === 'en' ? nextPref : 'auto';
+    const valid = nextPref === 'zh-CN' || nextPref === 'en' || nextPref === 'ru' ? nextPref : 'auto';
     let saved = true;
     try { localStorage.setItem(storageKey, valid); }
     catch { saved = false; }
@@ -764,7 +1028,7 @@ export function installI18n(messages, initialHostLocale) {
       return day + ' ' + date.toTimeString().slice(0, precision === 'minute' ? 5 : 8);
     },
     get locale() { return currentLocale; },
-    get intlLocale() { return currentLocale === 'zh-CN' ? 'zh-CN' : 'en-US'; },
+    get intlLocale() { return currentLocale === 'ru' ? 'ru-RU' : currentLocale === 'zh-CN' ? 'zh-CN' : 'en-US'; },
     get preference() { return preference; },
     t,
     translateUpdateMessage,

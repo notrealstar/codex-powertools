@@ -386,3 +386,31 @@ test('appearance repaint updates palette labels, color stop aria-labels, and pre
     i18n.dispose();
   });
 });
+
+test('Russian dictionary, host detection and persisted manual language', () => {
+  const params = s => s.match(/\{\w+\}/g)?.sort() ?? [];
+  assert.deepEqual(Object.keys(MESSAGES.ru).sort(), Object.keys(MESSAGES.en).sort());
+  for (const [key, value] of Object.entries(MESSAGES.ru)) {
+    assert.deepEqual(params(value), params(MESSAGES.en[key]), key);
+  }
+  assert.equal(normalizeLocale('ru_RU'), 'ru');
+  const storage = new Map();
+  withGlobals({ localStorage: {
+    getItem: key => storage.get(key),
+    setItem: (key, value) => storage.set(key, value)
+  } }, () => {
+    const factory = (0, eval)('(' + installI18n.toString() + ')');
+    const ui = factory(MESSAGES, 'ru-RU');
+    assert.equal(ui.intlLocale, 'ru-RU');
+    assert.equal(ui.t('nav.settings'), 'Настройки');
+    ui.setPreference('en');
+    assert.equal(ui.t('nav.settings'), 'Settings');
+    ui.setPreference('ru');
+    const restored = factory(MESSAGES, 'en');
+    assert.equal(restored.locale, 'ru');
+    restored.setPreference('auto');
+    assert.equal(restored.locale, 'en');
+    restored.dispose();
+    ui.dispose();
+  });
+});

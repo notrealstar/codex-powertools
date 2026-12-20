@@ -3,7 +3,7 @@ export function installAgyMentions(i18n, reverse = false) {
   const source = reverse ? 'Codex' : 'Antigravity';
   const trigger = reverse ? /@codex-([^@\s]{0,100})$/i : /@agy-([^@\s]{0,100})$/i;
   const menuSelector = reverse ? '[data-mention-menu][role=listbox] > div:first-child' : '[data-mention-list-scroll-area]';
-  const label = (cn, en) => i18n.locale.startsWith('zh') ? cn : en;
+  const label = (cn, en, ru) => i18n.locale.startsWith('zh') ? cn : /^ru(?:-|$)/i.test(i18n.locale) ? ru : en;
   let controller;
   const on = (name, fn) => window.addEventListener(name, fn, { capture: true, signal: controller.signal });
   const section = document.createElement('div');
@@ -100,14 +100,14 @@ export function installAgyMentions(i18n, reverse = false) {
       title.textContent = row.title || row.id;
       const detail = document.createElement('span');
       detail.className = reverse ? 'text-muted-foreground truncate text-xs' : 'text-tertiary truncate text-xs';
-      detail.textContent = [row.project || label('无项目', 'No project'), String(row.modified ?? '').slice(0, 10)]
+      detail.textContent = [row.project || label('无项目', 'No project', 'Без проекта'), String(row.modified ?? '').slice(0, 10)]
         .filter(Boolean).join(' · ');
       button.append(title, detail);
       button.onmousedown = event => event.preventDefault();
       button.onclick = () => choose(row);
       list.append(button);
     });
-    status(rows.length ? label('引用对话', 'Reference conversation') + ' · ' + rows.length : label('无匹配对话', 'No matches'));
+    status(rows.length ? label('引用对话', 'Reference conversation', 'Ссылка на чат') + ' · ' + rows.length : label('无匹配对话', 'No matches', 'Совпадений нет'));
     highlight(list.firstElementChild);
   }
   function request(id) {
@@ -115,7 +115,7 @@ export function installAgyMentions(i18n, reverse = false) {
     waiting = { id, token };
     clearTimeout(timer);
     timer = setTimeout(() => receive({ token, error: true }), 8000);
-    status(label('正在读取…', 'Loading…'));
+    status(label('正在读取…', 'Loading…', 'Загрузка…'));
     if (pending) {
       const resolve = pending;
       pending = null;
@@ -134,7 +134,7 @@ export function installAgyMentions(i18n, reverse = false) {
     if (!same(current, mention())) return close();
     if (reply.error) {
       selected = null;
-      return status(label('无法读取或保存对话引用', 'Could not read or save reference'));
+      return status(label('无法读取或保存对话引用', 'Could not read or save reference', 'Не удалось прочитать или сохранить ссылку на чат'));
     }
     if (reply.items) {
       items = reply.items;
@@ -144,7 +144,7 @@ export function installAgyMentions(i18n, reverse = false) {
     if (reverse) {
       if (insertLexicalFile(reply.uri)) return close();
       selected = null;
-      return status(label('无法插入文件引用', 'Could not insert file reference'));
+      return status(label('无法插入文件引用', 'Could not insert file reference', 'Не удалось вставить ссылку на файл'));
     }
     const props = menuProps(section.parentElement, current.query);
     const name = [selected.project, selected.title || selected.id].filter(Boolean).join(' · ').replace(/\s+/g, ' ');
@@ -160,7 +160,7 @@ export function installAgyMentions(i18n, reverse = false) {
     });
     if (inserted) return close();
     selected = null;
-    status(label('当前 Codex 版本不支持文件引用', 'File mentions unavailable in this Codex version'));
+    status(label('当前 Codex 版本不支持文件引用', 'File mentions unavailable in this Codex version', 'Эта версия Codex не поддерживает ссылки на файлы'));
   }
   function insertLexicalFile(uri) {
     const { editor, node, start, end } = current;

@@ -1124,7 +1124,7 @@ export function mountEntry({ rail, sidebar, entry, entryIcon, row, label, menuRo
     // More has no destination ID. Restrict matching to navigation rows, never chat titles.
     const items = sidebar.querySelectorAll('button:has(.gap-nav-row-content), [data-sidebar-destination]');
     const buttons = Array.from(items).filter(item => item !== entry && !item.closest('[role="menu"]'));
-    anchor = buttons.find(item => /^(More|更多)$/i.test(item.querySelector('.text-fade-truncate')?.textContent.trim()))
+    anchor = buttons.find(item => /^(More|更多|Ещё|Еще)$/i.test(item.querySelector('.text-fade-truncate')?.textContent.trim()))
       ?? buttons.find(item => item.getAttribute('aria-haspopup') === 'menu' && !item.hasAttribute('data-sidebar-destination'))
       ?? buttons.filter(item => item.hasAttribute('data-sidebar-destination')).at(-1);
   }

@@ -78,7 +78,7 @@ export function installQuotaRing(i18n) {
       time = Object.entries(duration)
         .filter(([key, n]) => key !== 'hours' || days || n)
         .map(([key, n]) => t('sidebarQuota.' + key, { n }))
-        .join(locale === 'en' ? ' ' : '');
+        .join(locale === 'zh-CN' ? '' : ' ');
     }
     return t('sidebarQuota.reset', { time });
   }
