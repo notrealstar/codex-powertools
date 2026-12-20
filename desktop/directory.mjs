@@ -82,14 +82,41 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
   }
   node(view,'style','',css);
   node(shadow,'style','',css + `
-    :host{display:block;flex:none;min-width:0;--surface:light-dark(#fff,#1c1c1f);--line:light-dark(#0002,#fff2);--raised:light-dark(#00000008,#ffffff09);--muted:light-dark(#62656a,#acadb3);--mint:light-dark(#116453,#97decf)}
-    .ptdir button.launch{display:flex;width:calc(100% - 16px);margin:3px 8px;align-items:center;gap:9px;text-align:left;border:none;border-radius:10px;padding:7px 9px;background:transparent}
-    .ptdir button.launch:hover{background:var(--raised)}
-    .popup{position:fixed;inset:auto;margin:0;padding:10px;width:min(330px,96vw);max-height:75vh;overflow:auto;background:var(--surface);color:inherit;border:1px solid var(--line);border-radius:16px;box-shadow:0 12px 40px #0003}
-    .popup .item{grid-template-columns:1fr;gap:7px;padding:10px;border-radius:10px}
-    .popup .bar{margin:3px 4px 10px}
-    .popup .menu{display:block;width:100%;text-align:left;border:0;border-radius:8px;background:transparent;margin-top:4px}
-    .popup .menu:hover{background:var(--raised)}
+    :host{display:block;flex:none;min-width:0;--surface:light-dark(#fff,#141416);--line:light-dark(#1018271c,#ffffff1c);--raised:light-dark(#10182709,#ffffff0b);--muted:light-dark(#636976,#979aa4);--accent:light-dark(#225ed1,#629cff)}
+    .ptdir{font:12px/1.35 "Segoe UI",system-ui,sans-serif;color:light-dark(#181a20,#f2f3f6);font-variant-numeric:tabular-nums}
+    .ptdir svg{display:block;flex:none}
+    .ptdir button{display:flex;align-items:center;gap:8px;color:inherit;font:inherit;border:1px solid transparent;border-radius:8px;background:transparent;text-align:left;transition:background .12s,border-color .12s}
+    .ptdir button:hover{background:var(--raised)}
+    .ptdir .launch{width:calc(100% - 16px);margin:2px 8px;padding:6px 9px}
+    .ptdir .launch svg{color:var(--muted)}
+    .ptdir .avatar{width:27px;height:27px;font-size:13px;font-weight:500;background:#008fa4;color:white}
+    .ptdir .active .avatar{background:#455a64}
+    .ptdir .profile{display:flex;align-items:center;gap:9px;min-width:0;width:100%}
+    .ptdir .who{display:flex;align-items:center;gap:5px;min-width:0}
+    .ptdir .name{font-size:13px;font-weight:600}
+    .ptdir .email{display:block;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;margin-top:1px}
+    .ptdir .tag{font-size:10px;padding:1px 5px;color:light-dark(#145466,#ccf0ff);background:light-dark(#dcf4f8,#203f48);border:1px solid light-dark(#b1dce4,#387480);line-height:1.3}
+    .popup{box-sizing:border-box;position:fixed;inset:auto;margin:0;padding:8px;width:min(320px,calc(100vw - 16px));overflow:auto;overscroll-behavior:contain;background:var(--surface);border:1px solid var(--line);border-radius:13px;box-shadow:0 10px 32px #0003,0 2px 6px #0002;scrollbar-width:thin}
+    .popup .tools{display:flex;gap:6px;align-items:center;margin:1px 2px 8px}
+    .popup .tools button{height:24px;min-width:24px;padding:4px;justify-content:center;color:var(--muted);border:1px solid var(--line);border-radius:6px;font-size:10.5px}
+    .popup .tools .period{padding:3px 7px;background:var(--raised)}
+    .popup .tools button[aria-pressed=true]{color:var(--accent);border-color:#458fff61;background:#458fff1a}
+    .popup .tools .refresh{margin-left:auto;border-color:transparent}
+    .popup .card{display:block;width:100%;padding:9px 10px;margin-bottom:3px}
+    .popup .card.active{background:light-dark(#eef4ff,#242a36);border-color:light-dark(#acc9ff,#34538a)}
+    .popup .check{color:var(--accent)}
+    .popup .caption{color:var(--muted);font-size:10px;align-self:flex-end;max-width:38%;overflow:hidden;text-overflow:ellipsis}
+    .popup .limits{display:flex;gap:9px;margin-top:8px}
+    .popup .meter{flex:1;min-width:0}
+    .popup .stat{display:flex;align-items:center;color:var(--muted);gap:4px;font-size:11px}
+    .popup .stat i{background:var(--raised);font-style:normal;font-size:10px;border-radius:4px;padding:0 4px}
+    .popup .stat b{margin-left:auto;color:light-dark(#20242b,#f1f3f8);font-weight:600}
+    .popup .track{height:4px;margin:4px 0 0;background:light-dark(#dfe3e9,#ffffff1c)}
+    .popup .fill{background:#3278ec}
+    .popup .clock{display:flex;gap:4px;justify-content:center;align-items:center;font-size:10.5px;color:var(--muted);margin-top:4px}
+    .popup .commands{border-top:1px solid var(--line);padding-top:5px;margin-top:6px}
+    .popup .menu{width:100%;font-weight:500;padding:7px 8px;gap:9px}
+    .popup .menu svg{color:inherit}
   `);
   const quick = node(shadow,'div','ptdir');
   const pop = node(shadow,'div','ptdir popup');
@@ -162,7 +189,7 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
     quota.refreshIdentity?.()?.catch(()=>{});
     signature = null;
   }
-  function renderRows(parent,list,mini=false) {
+  function renderRows(parent,list) {
     parent.replaceChildren();
     if(!list.length) node(parent,'div','empty',tr('Нет совпадений','No matches','无匹配'));
     for(const row of list) {
@@ -175,7 +202,7 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
       else node(item,'div','muted',tr('Лимиты появятся после входа','Limits available after sign-in','登录后可查看额度'));
       const actions=node(item,'div','line');
       if(!row.active) button(actions,tr('Выбрать','Select','选择'),()=>{selected=row.id; sync(); show('accounts',true);});
-      if (!mini) {
+      {
         const edit = button(actions,'✎',()=>{
           const input=document.createElement('input');
           input.maxLength=32;
@@ -204,6 +231,117 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
   function drawList() {
     renderRows(table,rows.filter(r=>(!plan||plan===r.plan) && (r.label+' '+r.email).toLowerCase().includes(filter.toLowerCase())));
   }
+  const icons = {
+    toggle:'M8 9l4-4 4 4M8 15l4 4 4-4',
+    plus:'M12 4v16M4 12h16',
+    done:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M7.5 12l3 3 6-6',
+    clock:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 6v6l4 2',
+    refresh:'M20 4v6h-6M20 10a8 8 0 1 0-1 7',
+    mask:'M3 3l18 18M9 5a12 12 0 0 1 13 7l-3 4M6 6l-4 6q5 9 15 6M9 9a4 4 0 0 0 6 6',
+    eye:'M2 12Q12-3 22 12Q12 27 2 12M15 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0',
+    users:'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M16 3a4 4 0 0 1 0 8M17 14q5 1 5 7',
+    settings:'M10 2h4l1 3 2 1 3-.3 2 3.5-2 2v2l2 2-2 3.5-3-.4-2 1-1 3h-4l-1-3-2-1-3 .4-2-3.5 2-2v-2l-2-2 2-3.5 3 .3 2-1zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0'
+  };
+  function icon(parent,key,size=14) {
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    for (const [attr,value] of Object.entries({viewBox:'0 0 24 24',width:size,height:size,fill:'none',stroke:'currentColor','stroke-width':1.75,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':true})) svg.setAttribute(attr,value);
+    const path=document.createElementNS(svg.namespaceURI,'path');
+    path.setAttribute('d',icons[key]);svg.append(path);parent.append(svg);
+  }
+  function compactProfile(parent,row) {
+    const line=node(parent,'span','profile');
+    const label=row.label===row.email ? (row.email.split('@')[0].replace(/\*+/g,'') || tr('Аккаунт','Account','账号')) : row.label;
+    const name=label.charAt(0).toUpperCase()+label.slice(1);
+    node(line,'span','avatar',Array.from(name)[0]);
+    const detail=node(line,'span','grow');
+    const who=node(detail,'span','who');
+    node(who,'span','name',name);
+    if(row.plan)node(who,'span','tag',row.plan);
+    if(row.email)node(detail,'span','email',row.email);
+    return line;
+  }
+  function compactCard(row) {
+    const card=button(pop,'',()=>{
+      selected=row.active?null:row.id;
+      sync();
+      show('accounts',!row.active);
+    },'card'+(row.active?' active':''));
+    const line=compactProfile(card,row);
+    if(row.active) {
+      card.setAttribute('aria-current','true');
+      icon(node(line,'span','check'),'done',13);
+    } else {
+      node(line,'span','caption',row.at?date(row.at):row.cli?'CLI':tr('Нет данных','No data','暂无数据'));
+    }
+    const limits=node(card,'span','limits');
+    for (const [id,w,label] of [['five',row.five,tr('5ч','5h','5时')],['week',row.week,tr('7д','7d','7天')]]) {
+      if(data.period && data.period!==id)continue;
+      const meter=node(limits,'span','meter');
+      const stat=node(meter,'span','stat','Codex');
+      node(stat,'i','',label);
+      const value=Number.isFinite(w?.used)?Math.round(Math.max(0,Math.min(100,100-w.used))):null;
+      node(stat,'b','',value===null?'—':(row.active?'':'≈')+value+'%');
+      const fill=node(node(meter,'div','track'),'div','fill');
+      fill.style.width=(value??0)+'%';
+      if(w?.resetsAt && value<100 && value!==null){
+        const clock=node(meter,'span','clock');
+        icon(clock,'clock',10);
+        node(clock,'span','').dataset.reset=w.resetsAt;
+        clock.title=date(w.resetsAt*1000);
+      }
+    }
+  }
+  function updateTimes() {
+    for(const el of pop.querySelectorAll('[data-reset]')){
+      const minutes=Math.ceil((Number(el.dataset.reset)*1000-Date.now())/60000);
+      const text=minutes<=0?'—':minutes>=1440?Math.floor(minutes/1440)+tr('д ','d ','天 ')+Math.floor(minutes%1440/60)+tr('ч','h','时'):
+        (minutes>=60?Math.floor(minutes/60)+tr('ч ','h ','时 '):'')+(minutes%60)+tr('м','m','分');
+      if(el.textContent!==text)el.textContent=text;
+    }
+  }
+  function drawQuick(current,title,add,manage,reload) {
+    const launch=button(quick,'',()=>{
+      const r=launch.getBoundingClientRect();
+      pop.style.left=Math.max(4,Math.min(r.left,innerWidth-328))+'px';
+      const above=r.top>=Math.min(360,innerHeight/2);
+      pop.style.bottom=above?Math.max(4,innerHeight-r.top+5)+'px':'auto';
+      pop.style.top=above?'auto':(r.bottom+5)+'px';
+      pop.style.maxHeight=Math.max(80,(above?r.top:innerHeight-r.bottom)-14)+'px';
+      updateTimes();
+      pop.togglePopover();
+    },'launch active');
+    if(current)compactProfile(launch,current);else node(launch,'span','grow',title);
+    icon(launch,'toggle',15);
+    launch.title=title;
+    launch.setAttribute('aria-expanded',String(pop.matches(':popover-open')));
+    pop.ontoggle=()=>launch.setAttribute('aria-expanded',String(pop.matches(':popover-open')));
+    const tools=node(pop,'div','tools');
+    const periods=['','five','week'];
+    const index=Math.max(0,periods.indexOf(data.period));
+    const period=button(tools,[tr('5ч + 7д','5h + 7d','5时 + 7天'),tr('5ч','5h','5时'),tr('7д','7d','7天')][index],()=>{
+      data.period=periods[(index+1)%3];save();signature=null;sync();
+    },'period');
+    period.title=tr('Период лимита','Quota window','额度周期');
+    const mask=button(tools,'',()=>{data.mask=!data.mask;filter='';save();signature=null;sync();});
+    mask.title=tr('Скрывать почту','Mask email','隐藏邮箱');
+    mask.setAttribute('aria-label',mask.title);
+    mask.setAttribute('aria-pressed',String(data.mask));
+    icon(mask,data.mask?'mask':'eye');
+    const refreshButton=button(tools,'',refresh,'refresh');
+    refreshButton.title=reload;refreshButton.setAttribute('aria-label',reload);
+    icon(refreshButton,'refresh');
+    for(const row of [...rows].sort((a,b)=>Number(a.active)-Number(b.active)))compactCard(row);
+    updateTimes();
+    const commands=node(pop,'div','commands');
+    for(const [symbol,text,fn] of [
+      ['plus',tr('Добавить аккаунт','Add account','添加账号'),add],
+      ['users',manage,()=>show('accounts')],
+      ['settings',i18n.t('nav.settings'),()=>show('settings')]
+    ]){
+      const item=button(commands,'',fn,'menu');
+      icon(item,symbol);node(item,'span','',text);
+    }
+  }
   function settings() {
     prefs.replaceChildren();
     for(const [key,label] of [
@@ -229,7 +367,7 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
     const a=quota.cycleAccount?.();
     const profile=quota.desktopProfile?.();
     const sig=JSON.stringify([a,profile,users,i18n.locale,selected]);
-    if (signature===sig) return;
+    if (signature===sig) { if (pop.matches(':popover-open')) updateTimes(); return; }
     signature=sig;
     const key = x=>JSON.stringify([x.userId,x.accountId]);
     const active=a && key(a);
@@ -268,7 +406,7 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
     const current=rows.find(x=>x.active);
     const title=tr('Аккаунты и лимиты','Accounts and quota','账号与额度');
     const login=tr('＋ Добавить аккаунт','＋ Add account','＋ 添加账号');
-    const manage=tr('Управление аккаунтами','Manage accounts','管理账号');
+    const manage=tr('Управление аккаунтами и квотами','Manage accounts','管理账号');
     const reload=tr('Обновить','Refresh','刷新');
 
     root.replaceChildren();quick.replaceChildren();pop.replaceChildren();
@@ -315,27 +453,7 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
     drawList();
 
     if(users===null) node(root,'div','sub',tr('Список Codex временно недоступен','Codex list unavailable','暂时无法读取账号'));
-    const launch=button(quick,'',()=>{
-      const r=launch.getBoundingClientRect();
-      pop.style.left=Math.max(4,Math.min(r.left,innerWidth-336))+'px';
-      pop.style.bottom=Math.max(4,innerHeight-r.top+4)+'px';
-      pop.togglePopover();
-    },'launch');
-    if(current) {
-      node(launch,'span','avatar',current.label[0].toUpperCase());
-      const meta=node(launch,'div','grow name',current.label);
-      node(meta,'span','sub',current.plan||title);
-      node(launch,'span','','⌃');
-    } else launch.textContent=title;
-    launch.title=title;
-    const header=node(pop,'div','bar');
-    node(header,'strong','',title);
-    button(header,'↻',refresh).title=reload;
-    renderRows(node(pop,'div',''),rows,true);
-    button(pop,login,add,'menu');
-    button(pop,manage,()=>show('accounts'),'menu');
-    button(pop,i18n.t('nav.settings'),()=>show('settings'),'menu');
-
+    drawQuick(current,title,add,manage,reload);
     settings();mount();
   }
   sync();
