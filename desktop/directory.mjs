@@ -208,7 +208,7 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
       if(row.five||row.week) meters(item,row);
       else node(item,'div','muted',tr('Лимиты появятся после входа','Limits available after sign-in','登录后可查看额度'));
       const actions=node(item,'div','line');
-      if(!row.active) button(actions,tr('Выбрать','Select','选择'),()=>{selected=row.id; sync(); show('accounts',true);});
+      if(!row.active) button(actions,available(row)?tr('С перезапуском ↻','Restart ↻','重启 ↻'):tr('Выбрать','Select','选择'),event=>selectRow(row,event));
       {
         const edit = button(actions,'✎',()=>{
           const input=document.createElement('input');
@@ -267,18 +267,22 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
     if(row.email)node(detail,'span','email',row.email);
     return line;
   }
+  const available = row => !row.active && !!users?.some(u=>u.cli) &&
+    users.some(u=>JSON.stringify([u.userId,u.accountId])===row.id);
+  function selectRow(row,event) {
+    selected=row.active?null:row.id;
+    sync();
+    if (available(row)) panel?.quick(event);
+    show('accounts',!row.active);
+  }
   function compactCard(row) {
-    const card=button(pop,'',()=>{
-      selected=row.active?null:row.id;
-      sync();
-      show('accounts',!row.active);
-    },'card'+(row.active?' active':''));
+    const card=button(pop,'',event=>selectRow(row,event),'card'+(row.active?' active':''));
     const line=compactProfile(card,row);
     if(row.active) {
       card.setAttribute('aria-current','true');
       icon(node(line,'span','check'),'done',13);
     } else {
-      node(line,'span','caption',row.at?date(row.at):row.cli?'CLI':tr('Нет данных','No data','暂无数据'));
+      node(line,'span','caption',available(row)?tr('С перезапуском ↻','Restart ↻','重启 ↻'):row.at?date(row.at):row.cli?'CLI':tr('Нет данных','No data','暂无数据'));
     }
     const limits=node(card,'span','limits');
     for (const [id,w,label] of [['five',row.five,tr('5ч','5h','5时')],['week',row.week,tr('7д','7d','7天')]]) {
@@ -435,12 +439,12 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
     const label = desktop ? tr('Вход в приложении · ','Desktop sign-in · ','应用登录 · ') + target.label : target ? (native ? tr('Сменить вход CLI · ','Switch CLI · ','切换至 ') :
       tr('Вход в CLI · ','CLI sign-in · ','浏览器登录 · ')) + target.label : null;
     view.querySelector('#account-login').dataset.mismatch = String(mismatch);
-    panel?.choose({expectedCli:ids(cli),target:ids(target),native:!!native,desktop,label});
+    panel?.choose({quick:!!target && available(target),expectedCli:ids(cli),target:ids(target),native:!!native,desktop,label});
     if (mismatch) {
       const note=node(root,'div','notice');
       const text=node(note,'div','grow');
       node(text,'b','',tr('В окне и CLI разные аккаунты','Desktop and CLI differ','窗口和 CLI 账号不同'));
-      node(text,'div','sub',tr('Чтобы сменить аккаунт окна, используйте меню профиля самого ChatGPT. Кнопка справа меняет только CLI.','Sign in to the CLI with the desktop account.','请使用窗口账号登录 CLI。'));
+      node(text,'div','sub',tr('Если после перезапуска профиль не изменится, войдите через меню ChatGPT. Кнопка справа меняет только CLI.','Sign in to the CLI with the desktop account.','请使用窗口账号登录 CLI。'));
       button(note,tr('Войти в CLI','Sign in to CLI','同步登录'),()=>{selected=current.id;sync();show('accounts',true);});
     }
     const head=node(root,'div','bar');

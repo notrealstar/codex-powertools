@@ -662,6 +662,8 @@ export async function relaunchWindowsCodexProcess(pid, targetOrSpec, port = '0',
     }
   }
 
+  if (options.gracefulOnly && isAliveImpl(pid)) return false;
+
   // 2. If still running (no window yet, or close-to-tray ignored WM_CLOSE),
   //    force-terminate the process tree so Electron helpers release profile locks.
   if (isAliveImpl(pid)) {

@@ -1,5 +1,5 @@
 // Injected into the desktop renderer. Authentication remains in Codex.
-export function installAccountPanel(view, i18n, quota, close, enabled) {
+export function installAccountPanel(view, i18n, quota, close, enabled, showStatus) {
   const el = id => view.querySelector('#account-' + id);
   const t = key => i18n.t('account.' + key);
   const key = 'codex-powertools.resume-local.v1';
@@ -43,6 +43,20 @@ export function installAccountPanel(view, i18n, quota, close, enabled) {
     }
     render();
   }
+  let switching;
+  function quick(event) {
+    if (!event.isTrusted || pending || !enabled || !choice?.quick) return;
+    const a = quota.cycleAccount?.();
+    if (!a || matches(a,choice.target) || running()) { status='busy'; render(); return; }
+    requestedAt=Date.now();
+    pending=crypto.randomUUID();
+    switching={...choice,from:a,thread:thread()};
+    request={id:pending,action:'switchRestart',userId:a.userId,accountId:a.accountId,
+      expectedCli:choice.expectedCli,target:choice.target,native:choice.native};
+    confirm=false;
+    status='checking';
+    render();
+  }
   function render() {
     const resume = restore();
     const a = quota.cycleAccount?.();
@@ -53,19 +67,20 @@ export function installAccountPanel(view, i18n, quota, close, enabled) {
     const verified = matches(a,target);
     const mismatch = el('login').dataset?.mismatch === 'true' && !choice?.expectedCli;
     const message = !enabled ? 'unavailable' : status || (mismatch && 'mismatch') || (!a ? 'unknown' : running() ? 'busy' : 'ready');
-    const guided = !busy && !confirm && (desktop || (saved && !choice?.target && !status));
+    const guided = !choice?.quick && !busy && !confirm && !status && (desktop || (saved && !choice?.target && !status));
     el('status').textContent = t(guided ? (status==='storage' ? 'storage' : verified ? 'done' : 'desktopGuide') : message);
     el('identity').textContent = choice?.label || t('login');
     if (el('reload')) el('reload').hidden = true;
     el('login').disabled = busy || !a || (desktop ? false : (!enabled || mismatch || running()));
-    el('login').textContent = t(desktop ? 'prepare' : confirm ? (choice?.native ? 'switchNow' : 'confirm') : 'login');
-    el('cancel').hidden = !confirm && !busy;
+    el('login').textContent = t(choice?.quick ? 'quick' : desktop ? 'prepare' : confirm ? (choice?.native ? 'switchNow' : 'confirm') : 'login');
+    el('cancel').hidden = !!switching || !confirm && !busy;
     el('cancel').disabled = status === 'checking' || status === 'waiting';
     el('resume').hidden = !resume;
     el('resume').disabled = !!pending || status === 'restart' || (!!target && !verified);
     el('forget').hidden = !resume || busy;
   }
   el('login').onclick = event => {
+    if (choice?.quick) return quick(event);
     if (event.isTrusted && choice?.desktop && !pending) {
       const id = thread();
       if (!id) { el('status').textContent = t('noThread'); return; }
@@ -118,6 +133,9 @@ export function installAccountPanel(view, i18n, quota, close, enabled) {
   el('resume').onclick = event => {
     const resume = restore();
     if (!event.isTrusted || el('resume').disabled || !resume || pending || status === 'restart') return;
+    openLocal(resume);
+  };
+  function openLocal(resume) {
     const row = document.querySelector('[data-app-action-sidebar-thread-host-id="local"][data-app-action-sidebar-thread-id="local:' + resume + '"],[data-app-action-sidebar-thread-host-id="local"][data-app-action-sidebar-thread-id="' + resume + '"]');
     if (thread() === resume) return close();
     if (row) { close(); row.click(); }
@@ -128,6 +146,45 @@ export function installAccountPanel(view, i18n, quota, close, enabled) {
     }
   };
   function sync(result) {
+    const saved=savedTarget();
+    if (saved?.requestId && result?.status==='launched' && saved.requestId===result.id &&
+        saved.autoUntil>Date.now() && quota.cycleAccount?.()) {
+      try {
+        localStorage.setItem(targetKey,JSON.stringify({...saved,autoUntil:0}));
+        status=matches(quota.cycleAccount(),saved) ? 'done' : 'restart';
+        if (status==='done' && restore() && !running()) openLocal(restore());
+        if (status==='restart') showStatus?.();
+      } catch { status='storage'; }
+    }
+    if (switching) {
+      const a=quota.cycleAccount?.();
+      if (result?.id===pending && ['restarting','restartFailed'].includes(result.status)) {
+        status=result.status;
+      } else if (running() || !matches(a,switching.from) || thread()!==switching.thread) {
+        status='busy';
+        request=null;
+      } else if (result?.id===pending && result.status==='prepared' && matches(result.after,switching.target)) {
+        const expires=Date.now()+86400000;
+        try {
+          localStorage.setItem(targetKey,JSON.stringify({...switching.target,expires,requestId:pending,autoUntil:Date.now()+120000}));
+          if (switching.thread) localStorage.setItem(key,JSON.stringify({thread:switching.thread,expires}));
+          else localStorage.removeItem(key);
+          status='restarting';
+          render();
+          return {id:pending,action:'restart'};
+        } catch { status='storage'; }
+      } else if (result?.id===pending) status=result.status;
+      else if (Date.now()-requestedAt>30000) status='failed';
+      if (!['checking','starting','restarting'].includes(status)) {
+        switching=pending=request=null;
+        render();
+        return;
+      }
+      const out=request;
+      request=null;
+      render();
+      return out;
+    }
     if (pending && result?.id !== pending && Date.now() - requestedAt > 20000) {
       pending = request = null;
       status = 'failed';
@@ -149,6 +206,7 @@ export function installAccountPanel(view, i18n, quota, close, enabled) {
       const now = quota.cycleAccount?.();
       if (now?.userId !== last.after.userId || now?.accountId !== last.after.accountId) status='';
     }
+    if (status === 'restart' && saved && matches(quota.cycleAccount?.(),saved)) status='done';
     if (status === 'restart' && last?.after) {
       const a = quota.cycleAccount?.();
       if (a?.userId === last.after.userId && a.accountId === last.after.accountId) status = 'done';
@@ -165,5 +223,5 @@ export function installAccountPanel(view, i18n, quota, close, enabled) {
     return out;
   }
   render();
-  return {sync, render, choose, reset() { if (confirm) { confirm = false; status = ''; } }};
+  return {sync, render, choose, quick, reset() { if (confirm) { confirm = false; status = ''; } }};
 }

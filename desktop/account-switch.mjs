@@ -132,6 +132,11 @@ export function createAccountSwitch(home, options = {}) {
       const before = await readSession(client);
       // Recheck the CLI selection shown at confirmation. The window may legitimately differ.
       if (!sameUser(before, req.expectedCli ?? req)) return set('mismatch');
+      if (req.action === 'switchRestart') {
+        if (!options.restartApp || !req.target?.userId || !req.target.accountId) return set('failed');
+        if (sameUser(before, req.target)) return set('prepared',{after:before,at:Date.now()});
+        if (!req.native) return set('mismatch');
+      }
       if (req.native && req.target && !sameUser(before, req.target)) {
         const list = await client.rpc('accountSession/list', {refreshWorkspaceMetadata:false});
         const match = list.sessions.find(s => s.userId === req.target.userId &&
@@ -143,7 +148,7 @@ export function createAccountSwitch(home, options = {}) {
         });
         const after = await readSession(client);
         if (!sameUser(after,req.target)) return set('wrong');
-        return set('signed', {after,at:Date.now()});
+        return set(req.action === 'switchRestart' ? 'prepared' : 'signed', {after,at:Date.now()});
       }
       const login = await client.rpc('account/login/start', {type:'chatgpt'});
       if (login.type !== 'chatgpt' || !login.loginId) throw Error('login');
@@ -181,7 +186,15 @@ export function createAccountSwitch(home, options = {}) {
       if (!req || typeof req.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(req.id)) return;
       if (req.action === 'refresh' && Date.now() - checked > 5000) return refresh();
       if (req.action === 'cancel' && state?.id === req.id) return current?.abort('cancel');
-      if (req.action !== 'login' || req.id === lastId || !req.userId || !req.accountId) return;
+      if (req.action === 'restart' && state?.id === req.id && state.status === 'prepared' && !current) {
+        if (Date.now()-state.at > 20000) { state.status='failed'; return; }
+        state.status='restarting';
+        return Promise.resolve().then(options.restartApp).catch(()=>false).then(ok=>{
+          if (state.id === req.id) state.status = ok ? 'launched' : 'restartFailed';
+        });
+      }
+      if (state?.status === 'restarting') return;
+      if (!['login','switchRestart'].includes(req.action) || req.id === lastId || !req.userId || !req.accountId) return;
       if (current) return;
       lastId = req.id;
       return run(req);

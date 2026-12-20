@@ -703,7 +703,11 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       subscribe: () => () => {},
       dispose() {}
     };
-  const accounts = installAccountPanel?.(view, i18n, liveQuota, close, payload.accountEnabled);
+  const accounts = installAccountPanel?.(view, i18n, liveQuota, close, payload.accountEnabled, () => {
+    open();
+    selectTab('accounts');
+    view.querySelector('#account-status')?.scrollIntoView({block:'center'});
+  });
   const directory = installDirectory?.(view, i18n, liveQuota, payload.directory, next => {
     if (!host.isConnected) open();
     selectTab(next);

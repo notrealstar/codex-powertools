@@ -53,7 +53,7 @@ export function probeSidebar(expected) {
   existing.syncLocale?.(expected.codexLocale);
   existing.syncCodexMentions?.(expected.codexMentions);
   const action = existing.syncUpdates?.(expected.updates);
-  return { mounted: true, visible: existing.visible(), upToDate, action, accountAction: existing.syncAccount?.(expected.accountState), cycle: existing.syncCycle?.(expected.cycleResult) };
+  return { mounted: true, visible: existing.visible(), upToDate, action, accountAction: upToDate ? existing.syncAccount?.(expected.accountState) : undefined, cycle: existing.syncCycle?.(expected.cycleResult) };
 }
 
 export async function createSidebarMounter(values = {}) {
@@ -91,7 +91,7 @@ export async function createSidebarMounter(values = {}) {
   const currentCache = values.cache === false ? undefined : new Map();
   const home = values.home ?? defaultHome();
   const currentHome = values['preview-home'] ?? home;
-  const accounts = values.watch && !values.offline && !values['preview-home'] ? createAccountSwitch(currentHome) : null;
+  const accounts = values.watch && !values.offline && !values['preview-home'] ? createAccountSwitch(currentHome, {restartApp:values.restartApp}) : null;
   const cycles = values.watch && !values.offline ? createCycleRunner(currentHome, values.app) : null;
   const tickCycles = results => {
     for (const result of results) void accounts?.handle(result.accountAction);

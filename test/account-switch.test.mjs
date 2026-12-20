@@ -109,6 +109,32 @@ test('local chat shortcut survives reload; verify desktop separately from CLI',(
   mount();
   assert.equal(buttons.status.textContent,'account.done');
   assert.equal(buttons.resume.disabled,false);
+  const target=result.after;
+  const restart=mount();
+  restart.choose({quick:true,desktop:true,expectedCli:target,target});
+  restart.quick({isTrusted:true});
+  const action=restart.sync();
+  assert.equal(action.action,'switchRestart');
+  const prepared={id:action.id,status:'prepared',after:target};
+  assert.deepEqual(restart.sync(prepared),{id:action.id,action:'restart'});
+  closed=false;
+  active=target;
+  const launched={...prepared,status:'launched'};
+  mount().sync(launched);
+  assert.ok(closed);
+  closed=false;
+  mount().sync(launched);
+  assert.ok(!closed);
+  active=req;
+  const retry=mount();
+  retry.choose({quick:true,desktop:true,expectedCli:target,target});
+  retry.quick({isTrusted:true});
+  const second=retry.sync();
+  retry.sync({...prepared,id:second.id});
+  mount().sync({...launched,id:second.id});
+  assert.ok(!closed);
+  assert.equal(buttons.resume.disabled,true);
+  assert.equal(buttons.status.textContent,'account.restart');
 });
 
 test('directory returns only account metadata and respects one refresh per interval', async () => {
@@ -170,4 +196,34 @@ test('native selection requires an existing login and verifies the new selection
   assert.equal(runner.state.after.userId,'b');
   assert.equal(calls.filter(x=>x==='accountSession/switch').length,1);
   assert.ok(!calls.includes('account/login/start'));
+});
+
+test('a saved CLI login needs a fresh restart request and cannot restart twice', async()=>{
+  let count=0;
+  const runner=createAccountSwitch('shared',{
+    binary:'fake',restartApp:async()=>{count++;return true;},
+    connect:()=>({init(){},close(){},rpc(method){
+      assert.equal(method,'accountSession/list');
+      return {activeSessionId:'s',sessions:[{sessionId:'s',isActive:true,userId:'second',selectedWorkspaceAccountId:'local'}]};
+    }})
+  });
+  const target={userId:'second',accountId:'local'};
+  await runner.handle({...req,action:'switchRestart',expectedCli:target,target});
+  assert.equal(runner.state.status,'prepared');
+  assert.equal(count,0);
+  await runner.handle({action:'restart',id});
+  await runner.handle({action:'restart',id});
+  assert.equal(count,1);
+  assert.equal(runner.state.status,'launched');
+});
+
+test('account restart never forces a tray process to exit',async()=>{
+  const {relaunchWindowsCodexProcess}=await import('../desktop/win32.mjs');
+  const calls=[];
+  const ok=await relaunchWindowsCodexProcess(42,{},'0',{
+    gracefulOnly:true,graceTimeoutMs:0,isAliveImpl:()=>true,
+    execFileImpl:async(cmd,args)=>calls.push(args),killImpl:()=>calls.push('kill'),launchImpl:()=>calls.push('launch')
+  });
+  assert.equal(ok,false);
+  assert.deepEqual(calls,[['/PID','42']]);
 });

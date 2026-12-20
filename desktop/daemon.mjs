@@ -164,7 +164,14 @@ export async function runDaemon(options = {}) {
     : listCodexProcesses(macAppPath);
 
   const antigravity = createAntigravityBridge(options.home);
-  const mountOnce = await createSidebarMounter({ antigravity, home: options.home, app: macAppPath ?? options.app, watch: true, cache: true, updates: options.updates });
+  let attachedPid;
+  const restartApp = isWin ? async () => {
+    const pid = attachedPid;
+    const procs = await listProcesses();
+    if (!winTarget || !pid || procs.length !== 1 || procs[0].pid !== pid || !procs[0].hasCdp) return false;
+    return relaunchWindowsCodexProcess(pid, winTarget, cdpPort, {gracefulOnly:true, graceTimeoutMs:12000});
+  } : undefined;
+  const mountOnce = await createSidebarMounter({ restartApp, antigravity, home: options.home, app: macAppPath ?? options.app, watch: true, cache: true, updates: options.updates });
   mountOnce.warmup();
   const state = {
     ignoredPids: new Set(),
@@ -242,6 +249,7 @@ export async function runDaemon(options = {}) {
           interval = 1500;
         } else if (decision.action === 'attach') {
           try {
+            attachedPid = decision.pid;
             const results = await mountOnce(decision.port);
             if (results.length && results.every(r => r.visible)) options.health?.('attached');
             if (results.some(r => r.visible)) {
