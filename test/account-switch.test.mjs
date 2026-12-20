@@ -125,3 +125,37 @@ test('directory returns only account metadata and respects one refresh per inter
   assert.equal(count,1);
   runner.close();
 });
+
+test('explicit CLI alignment permits browser login for the desktop user', async () => {
+  const f = fixture('cli','first');
+  await f.runner.handle({...req,expectedCli:{...req,userId:'cli'},target:req});
+  assert.equal(f.runner.state.status,'signed');
+  assert.equal(f.runner.state.after.userId,'first');
+});
+test('a different browser selection does not confirm the requested user', async () => {
+  const f = fixture('first','unexpected');
+  await f.runner.handle({...req,target:{...req,userId:'second'}});
+  assert.equal(f.runner.state.status,'wrong');
+});
+test('native selection requires an existing login and verifies the new selection', async () => {
+  const calls=[];
+  let active='a';
+  const runner=createAccountSwitch('shared',{binary:'fake',connect:()=>({
+    async init(){}, close(){},
+    async rpc(method,params){
+      calls.push(method);
+      if(method==='accountSession/switch'){
+        assert.deepEqual(params,{sessionId:'b',accountId:'local',allowBrowserLogin:false});
+        active='b'; return {};
+      }
+      return {activeSessionId:active,sessions:['a','b'].map(sessionId=>({
+        sessionId,isActive:active===sessionId,userId:sessionId,selectedWorkspaceAccountId:'local'
+      }))};
+    }
+  })});
+  await runner.handle({...req,userId:'a',native:true,target:{userId:'b',accountId:'local'}});
+  assert.equal(runner.state.status,'signed');
+  assert.equal(runner.state.after.userId,'b');
+  assert.equal(calls.filter(x=>x==='accountSession/switch').length,1);
+  assert.ok(!calls.includes('account/login/start'));
+});

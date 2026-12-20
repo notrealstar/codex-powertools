@@ -130,7 +130,21 @@ export function createAccountSwitch(home, options = {}) {
       client = (options.connect ?? connect)(home, binary, controller.signal);
       await client.init();
       const before = await readSession(client);
-      if (!sameUser(before,req)) return set('mismatch');
+      // Recheck the CLI selection shown at confirmation. The window may legitimately differ.
+      if (!sameUser(before, req.expectedCli ?? req)) return set('mismatch');
+      if (req.native && req.target && !sameUser(before, req.target)) {
+        const list = await client.rpc('accountSession/list', {refreshWorkspaceMetadata:false});
+        const match = list.sessions.find(s => s.userId === req.target.userId &&
+          s.selectedWorkspaceAccountId === req.target.accountId && s.sessionId);
+        if (!match || list.activeSessionId === match.sessionId) return set('mismatch');
+        set('checking');
+        await client.rpc('accountSession/switch', {
+          sessionId:match.sessionId, accountId:match.selectedWorkspaceAccountId, allowBrowserLogin:false
+        });
+        const after = await readSession(client);
+        if (!sameUser(after,req.target)) return set('wrong');
+        return set('signed', {after,at:Date.now()});
+      }
       const login = await client.rpc('account/login/start', {type:'chatgpt'});
       if (login.type !== 'chatgpt' || !login.loginId) throw Error('login');
       controller.signal.throwIfAborted();
@@ -144,7 +158,8 @@ export function createAccountSwitch(home, options = {}) {
       clearTimeout(timer);
       timer = setTimeout(() => controller.abort('timeout'), 20000);
       const after = await readSession(client);
-      if (sameUser(before,after)) return set('same');
+      if (req.target && !sameUser(after,req.target)) return set('wrong');
+      if (sameUser(req,after) && sameUser(before,after)) return set('same');
       set('signed', {after, at:Date.now()});
     } catch {
       set(controller.signal.reason === 'cancel' ? 'cancelled' : 'failed');

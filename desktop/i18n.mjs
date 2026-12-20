@@ -3,6 +3,11 @@ import path from 'node:path';
 
 export const MESSAGES = {
   'zh-CN': {
+    'account.wrong': '所选账号不一致，请核对应用和 CLI。',
+    'account.switchNow': '确认切换',
+    'account.nativeWarning': '请完成任务并保存草稿。继续时将共享对话上下文。',
+    'account.reload': '刷新窗口',
+    'account.reloadWarning': '确定刷新窗口？请先保存草稿并完成任务，刷新后检查账号。',
     'nav.accounts': '账号',
     'account.current': '当前用户',
     'account.desc': '切换登录会影响本地 Codex 和 CLI。本地对话和项目文件夹保留，云端 ChatGPT 对话不迁移。',
@@ -287,6 +292,11 @@ export const MESSAGES = {
     'updates.msg.reasonStopped': '新版在验证完成前停止'
   },
   en: {
+    'account.wrong': 'Different account selected. Verify Desktop and CLI before sending.',
+    'account.switchNow': 'Confirm switch',
+    'account.nativeWarning': 'Finish tasks and save drafts. Continuing shares chat context with the selected account.',
+    'account.reload': 'Reload window',
+    'account.reloadWarning': 'Reload this window? Save drafts and finish all tasks first. Verify the account after reload.',
     'nav.accounts': 'Accounts',
     'account.current': 'Current user',
     'account.desc': 'Sign-in affects local Codex and its CLI. Local chats and project folders stay on this PC. Cloud ChatGPT chats stay separate.',
@@ -571,6 +581,11 @@ export const MESSAGES = {
     'updates.msg.reasonStopped': 'New version stopped before verification completed'
   },
   ru: {
+    'account.wrong': 'В браузере выбран другой аккаунт. Перед отправкой проверьте вход в приложении и CLI.',
+    'account.switchNow': 'Подтвердить смену',
+    'account.nativeWarning': 'Завершите задачи и сохраните черновики. При продолжении чата контекст будет доступен выбранному аккаунту.',
+    'account.reload': 'Обновить окно',
+    'account.reloadWarning': 'Обновить окно без выхода из приложения? Сохраните черновики и завершите задачи во всех окнах. После обновления проверьте аккаунт.',
     'nav.accounts': 'Аккаунты',
     'account.current': 'Текущий пользователь',
     'account.desc': 'Смена входа действует на локальный Codex и его CLI. Чаты и папки проектов останутся на компьютере. Облачные чаты ChatGPT не переносятся.',
@@ -588,8 +603,8 @@ export const MESSAGES = {
     'account.browser': 'Завершите вход в браузере. Для отмены закройте вкладку входа и нажмите «Отмена».',
     'account.checking': 'Проверяем новый вход…',
     'account.waiting': 'Вход выполнен. Ждём подтверждения от окна Codex…',
-    'account.restart': 'Вход выполнен, но окно не подтвердило смену. Закройте приложение полностью и откройте снова. Перед отправкой проверьте аккаунт.',
-    'account.mismatch': 'Аккаунты CLI и приложения различаются. Проверьте вход и перезапустите приложение.',
+    'account.restart': 'CLI подтвердил вход. Обновите окно и проверьте аккаунт. Если он не сменился, войдите через меню приложения.',
+    'account.mismatch': 'Вход CLI изменился. Обновите список и выберите аккаунт заново.',
     'account.same': 'Вход выполнен в тот же аккаунт. Выберите другой в браузере.',
     'account.done': 'Окно Codex подтвердило смену аккаунта.',
     'account.cancelled': 'Вход отменён. Проверьте активный аккаунт.',

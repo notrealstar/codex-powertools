@@ -22,27 +22,57 @@ export function installAccountPanel(view, i18n, quota, close, enabled) {
     return null;
   }
   let pending, request, status = '', last, confirm = false, requestedAt;
+  let choice, confirmed;
+  function choose(next) {
+    if (pending) return;
+    if (JSON.stringify(choice) !== JSON.stringify(next)) {
+      choice = next;
+      confirm = false;
+      if (!['restart','done','wrong'].includes(status)) status = '';
+    }
+    render();
+  }
   function render() {
     const resume = restore();
     const a = quota.cycleAccount?.();
     const busy = !!pending;
-    const mismatch = el('login').dataset?.mismatch === 'true';
+    const mismatch = el('login').dataset?.mismatch === 'true' && !choice?.expectedCli;
     const message = !enabled ? 'unavailable' : status || (mismatch && 'mismatch') || (!a ? 'unknown' : running() ? 'busy' : 'ready');
     el('status').textContent = t(message);
-    el('identity').textContent = t('login');
-    el('login').disabled = !enabled || mismatch || !a || busy || running() || status === 'restart';
-    el('login').textContent = t(confirm ? 'confirm' : 'login');
+    el('identity').textContent = choice?.label || t('login');
+    if (el('reload')) {
+      el('reload').hidden = status !== 'restart' && el('login').dataset?.mismatch !== 'true';
+      el('reload').disabled = busy || running();
+    }
+    el('login').disabled = !enabled || mismatch || !a || busy || running();
+    el('login').textContent = t(confirm ? (choice?.native ? 'switchNow' : 'confirm') : 'login');
     el('cancel').hidden = !confirm && !busy;
     el('cancel').disabled = status === 'checking' || status === 'waiting';
     el('resume').hidden = !resume;
     el('resume').disabled = !!pending || status === 'restart';
     el('forget').hidden = !resume || busy;
   }
+  if (el('reload')) el('reload').onclick = event => {
+    if (!event.isTrusted || pending || running()) return;
+    if (!window.confirm(t('reloadWarning'))) return;
+    const id = thread();
+    if (id) {
+      try { localStorage.setItem(key,JSON.stringify({thread:id,expires:Date.now()+86400000})); }
+      catch { status='storage'; render(); return; }
+    }
+    window.location.reload();
+  };
   el('login').onclick = event => {
-    if (!event.isTrusted || !enabled || el('login').dataset?.mismatch === 'true' || pending || running()) return;
+    if (!event.isTrusted || !enabled || (el('login').dataset?.mismatch === 'true' && !choice?.expectedCli) || pending || running()) return;
     const a = quota.cycleAccount?.();
     if (!a) return;
-    if (!confirm) { confirm = true; status = 'warning'; render(); return; }
+    if (!confirm) {
+      confirmed = {userId:a.userId,accountId:a.accountId};
+      confirm = true; status = choice?.native ? 'nativeWarning' : 'warning'; render(); return;
+    }
+    if (confirmed.userId !== a.userId || confirmed.accountId !== a.accountId) {
+      confirm=false; status='mismatch'; render(); return;
+    }
     confirm = false;
     const current = thread();
     if (current) {
@@ -51,7 +81,8 @@ export function installAccountPanel(view, i18n, quota, close, enabled) {
     }
     requestedAt = Date.now();
     pending = crypto.randomUUID();
-    request = {id:pending, action:'login', userId:a.userId, accountId:a.accountId};
+    request = {id:pending, action:'login', ...confirmed, expectedCli:choice?.expectedCli,
+      target:choice?.target, native:choice?.native};
     status = 'starting';
     render();
   };
@@ -99,6 +130,10 @@ export function installAccountPanel(view, i18n, quota, close, enabled) {
       }
       if (!['browser','starting','checking','waiting'].includes(status)) pending = null;
     }
+    if (status === 'done' && last?.after) {
+      const now = quota.cycleAccount?.();
+      if (now?.userId !== last.after.userId || now?.accountId !== last.after.accountId) status='';
+    }
     if (status === 'restart' && last?.after) {
       const a = quota.cycleAccount?.();
       if (a?.userId === last.after.userId && a.accountId === last.after.accountId) status = 'done';
@@ -115,5 +150,5 @@ export function installAccountPanel(view, i18n, quota, close, enabled) {
     return out;
   }
   render();
-  return {sync, render, reset() { if (confirm) { confirm = false; status = ''; } }};
+  return {sync, render, choose, reset() { if (confirm) { confirm = false; status = ''; } }};
 }

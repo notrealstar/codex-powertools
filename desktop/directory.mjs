@@ -1,5 +1,5 @@
 // Self-contained because this function also runs in the Electron renderer.
-export function installDirectory(view, i18n, quota, initial, navigate) {
+export function installDirectory(view, i18n, quota, initial, navigate, panel) {
   const root = view.querySelector('#account-directory');
   const prefs = view.querySelector('#account-settings');
   const storageKey = 'codex-powertools.directory.v1';
@@ -33,7 +33,42 @@ export function installDirectory(view, i18n, quota, initial, navigate) {
     .ptdir .cards.box{border:none;background:transparent}
     .ptdir .title{display:flex;justify-content:space-between;gap:6px}
     .ptdir .empty{padding:15px;color:var(--muted)}
-    @container(max-width:640px){.ptdir .item{grid-template-columns:1fr;gap:10px}}
+    #accounts{max-width:900px;margin:0 auto;padding-bottom:22px}
+    #accounts>article{padding:16px 18px;border-radius:14px}
+    #accounts>article h2{font-size:14px}
+    #accounts .account-buttons:empty,#accounts .account-buttons:not(:has(button:not([hidden]))){display:none}
+    #accounts .account-buttons{margin-top:10px}
+    #accounts #account-status{color:var(--muted);font-size:12px;margin-top:10px}
+    .ptdir .hero{padding:18px 20px;background:linear-gradient(120deg,color-mix(in srgb,#3575da 8%,var(--surface)),var(--surface) 70%)}
+    .ptdir .hero .meters{gap:32px;padding-top:17px;margin-top:16px;border-top:1px solid var(--line)}
+    .ptdir .hero b{font-size:17px;font-variant-numeric:tabular-nums}
+    .ptdir .hero .track{height:7px}
+    .ptdir .hero .title{align-items:center}
+    .ptdir .hero .avatar{width:38px;height:38px;font-size:16px}
+    .ptdir .hero .tag{padding:5px 12px}
+    .ptdir .avatar{background:linear-gradient(140deg,#466bd5,#34539e)}
+    .ptdir .item:not(.current) .avatar{background:linear-gradient(140deg,#32877f,#17675d)}
+    .ptdir .name{font-weight:550}
+    .ptdir .sub{font-weight:400}
+    .ptdir .notice{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:12px 0 22px;padding:12px 14px;border-radius:12px;background:color-mix(in srgb,#d89b36 9%,var(--surface));border:1px solid color-mix(in srgb,#d89b36 27%,var(--line))}
+    .ptdir .notice .grow{min-width:min(220px,100%)}
+    .ptdir .item .line{min-width:0}
+    .ptdir .item .line:last-child{gap:5px}
+    .ptdir .item button{padding:5px 9px;border-radius:9px}
+    .ptdir .item .icon{border:none;background:transparent;color:var(--muted);font-size:16px}
+    .ptdir .item .icon:hover{color:var(--text);background:var(--raised)}
+    .ptdir .item.chosen{outline:1px solid #4285ef;outline-offset:-2px}
+    .ptdir .bar input{padding:8px 13px;min-width:min(100%,205px)}
+    .ptdir .bar button[aria-pressed=true]{border-color:#4285ef77}
+    .ptdir .meters{font-variant-numeric:tabular-nums}
+    .ptdir .item .meters{font-size:12px}
+    .ptdir .item .track{height:4px}
+    .ptdir .item .sub{margin-top:5px}
+    .ptdir .current .sub{color:var(--blue)}
+    .ptdir button:focus-visible{outline:2px solid #4285ef}
+    .ptdir .item .tag{flex:none}
+    .ptdir .muted{color:var(--muted);font-size:12px}
+    @container(max-width:740px){.ptdir .item{grid-template-columns:1fr;gap:10px}}
   `;
   const sidebar = document.createElement('div');
   sidebar.id = 'pt-account-shortcut';
@@ -71,7 +106,7 @@ export function installDirectory(view, i18n, quota, initial, navigate) {
     catch { view.querySelector('#account-status').textContent = i18n.t('account.storage'); }
   }
   function show(tab, login=false) {
-    pop.hidePopover();
+    if (pop.matches(':popover-open')) pop.hidePopover();
     navigate(tab);
     if (login) {
       const b = view.querySelector('#account-login');
@@ -131,14 +166,15 @@ export function installDirectory(view, i18n, quota, initial, navigate) {
     parent.replaceChildren();
     if(!list.length) node(parent,'div','empty',tr('Нет совпадений','No matches','无匹配'));
     for(const row of list) {
-      const item=node(parent,'div','item'+(row.active?' current':''));
+      const item=node(parent,'div','item'+(row.active?' current':'')+(selected===row.id?' chosen':''));
       const meta=node(item,'div');
       identity(meta,row);
       node(meta,'span','sub', row.active ? tr('✓ В окне','✓ Desktop','✓ 当前窗口') :
         row.at ? tr('Замер · ','Snapshot · ','记录 · ')+date(row.at) : tr('Нет замера','No snapshot','暂无数据'));
-      meters(item,row);
+      if(row.five||row.week) meters(item,row);
+      else node(item,'div','muted',tr('Лимиты появятся после входа','Limits available after sign-in','登录后可查看额度'));
       const actions=node(item,'div','line');
-      if(!row.active) button(actions,tr('Войти','Sign in','登录'),()=>{selected=row.id; show('accounts',true); sync();});
+      if(!row.active) button(actions,tr('Выбрать','Select','选择'),()=>{selected=row.id; sync(); show('accounts',true);});
       if (!mini) {
         const edit = button(actions,'✎',()=>{
           const input=document.createElement('input');
@@ -154,9 +190,11 @@ export function installDirectory(view, i18n, quota, initial, navigate) {
           input.onkeydown=e=>{ if(e.key==='Enter') actions.lastChild.click(); if(e.key==='Escape') drawList(); };
           input.focus();
         });
+        edit.className='icon';
         edit.title=tr('Изменить псевдоним','Edit alias','修改昵称');
-        if(!row.active && data.records[row.id]) {
+        if(!row.active && !row.userId && data.records[row.id]) {
           const clear=button(actions,'×',()=>{ delete data.records[row.id];save();signature=null;sync(); });
+          clear.className='icon';
           clear.title=tr('Убрать локальную запись','Forget local record','删除本地记录');
         }
       }
@@ -200,6 +238,17 @@ export function installDirectory(view, i18n, quota, initial, navigate) {
       const id=key(user);
       map.set(id,{...map.get(id),...user,plan:user.plan||map.get(id)?.plan});
     }
+    // Keep a masked shortcut for the previously selected CLI account, even without a quota sample.
+    if(data.remember && users) {
+      let changed=false;
+      for(const u of users) {
+        const id=key(u);
+        if(!u.email || data.records[id]?.masked) continue;
+        data.records[id]={...data.records[id],masked:u.email.replace(/^([^@]{1,2})[^@]*@/,'$1***@'),plan:u.plan};
+        changed=true;
+      }
+      if(changed) save();
+    }
     if(active) {
       const old=map.get(active)||{};
       const record={...old,email:profile?.email||old.email,plan:profile?.plan||old.plan, five:a.five,week:a.week,at:a.observed};
@@ -227,19 +276,29 @@ export function installDirectory(view, i18n, quota, initial, navigate) {
     node(top,'strong','',tr('Лимиты текущего аккаунта','Current account quota','当前账号额度'));
     button(top,'↻',refresh).title=reload;
     if(current) {
-      const summary=node(root,'div','box');
-      summary.style.padding='16px';
-      identity(summary,current).style.marginBottom='18px';
+      const summary=node(root,'div','box hero');
+      identity(summary,current);
       meters(summary,current,true);
     }
-    const mismatch = !!current && rows.some(r=>r.cli && !r.active);
+    const cli = rows.find(r=>r.cli);
+    const mismatch = !!current && !!cli && !cli.active;
+    const target = rows.find(r=>r.id===selected);
+    const ids = r => r && ({userId: r.userId || JSON.parse(r.id)[0], accountId:r.accountId || JSON.parse(r.id)[1]});
+    const native = !!target && !!cli && target.id!==cli.id && users?.some(u=>key(u)===target.id);
+    const label = target ? (native ? tr('Переключиться на ','Switch to ','切换至 ') :
+      tr('Войти через браузер · ','Browser sign-in · ','浏览器登录 · ')) + target.label : null;
     view.querySelector('#account-login').dataset.mismatch = String(mismatch);
+    panel?.choose({expectedCli:ids(cli),target:ids(target),native:!!native,label});
     if (mismatch) {
-      node(root,'div','bar',tr('Аккаунты окна и CLI различаются. Проверьте вход и перезапустите приложение перед сменой аккаунта.','Desktop and CLI accounts differ. Check sign-in and restart the app before switching.','窗口与 CLI 账号不同。请确认登录并重启应用。'));
+      const note=node(root,'div','notice');
+      const text=node(note,'div','grow');
+      node(text,'b','',tr('В окне и CLI разные аккаунты','Desktop and CLI differ','窗口和 CLI 账号不同'));
+      node(text,'div','sub',tr('Для синхронизации войдите в CLI под аккаунтом окна.','Sign in to the CLI with the desktop account.','请使用窗口账号登录 CLI。'));
+      button(note,tr('Согласовать вход','Align sign-in','同步登录'),()=>{selected=current.id;sync();show('accounts',true);});
     }
     const head=node(root,'div','bar');
     node(head,'strong','',i18n.t('nav.accounts')+' ('+rows.length+')');
-    const add=()=>{selected=null;show('accounts',true);sync();};
+    const add=()=>{selected=null;sync();show('accounts',true);};
     button(head,login,add);
     const tools=node(root,'div','bar');
     const search=node(tools,'input','grow');
@@ -254,8 +313,7 @@ export function installDirectory(view, i18n, quota, initial, navigate) {
     button(tools,data.cards?'☰':'⊞',()=>{data.cards=!data.cards;save();signature=null;sync();}).title=tr('Сменить вид','Change layout','切换视图');
     table=node(root,'div','box'+(data.cards?' cards':''));
     drawList();
-    const chosen=rows.find(r=>r.id===selected && !r.active);
-    if(chosen)node(root,'div','bar',tr('В браузере выберите ','Choose in browser: ','请在浏览器中选择 ')+chosen.label);
+
     if(users===null) node(root,'div','sub',tr('Список Codex временно недоступен','Codex list unavailable','暂时无法读取账号'));
     const launch=button(quick,'',()=>{
       const r=launch.getBoundingClientRect();

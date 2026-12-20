@@ -707,7 +707,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const directory = installDirectory?.(view, i18n, liveQuota, payload.directory, next => {
     if (!host.isConnected) open();
     selectTab(next);
-  });
+  }, accounts);
   const ring = installQuotaRing(i18n);
   function syncRing() {
     const live = liveQuota.samples.find(sample => sample.limitId === 'codex');
