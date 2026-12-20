@@ -190,6 +190,11 @@ export function installLiveQuota(enabled = true) {
   sync(true);
 
   return {
+    desktopProfile() {
+      const info = client?.getQueryCache()?.getAll()?.find(q => q.queryKey?.[0] === 'vscode'
+        && q.queryKey[1] === 'account-info' && q.state?.status === 'success')?.state.data;
+      return { email:typeof info?.email === 'string' ? info.email : '', plan:typeof info?.plan === 'string' ? info.plan : '' };
+    },
     async refreshIdentity() {
       // Re-read through Desktop's own query client. Never replace its identity with CLI data.
       await client?.refetchQueries?.({ queryKey:['vscode','account-info'], type:'active' });
@@ -208,7 +213,8 @@ export function installLiveQuota(enabled = true) {
       }).sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)[0];
       const sample = toSample(query?.state.data.rate_limit, '', 'codex');
       const five = [sample?.primary, sample?.secondary].find(w => w?.minutes === 300);
-      return { accountId: info.accountId, userId: info.userId, five };
+      const week = [sample?.primary, sample?.secondary].find(w => w?.minutes === 10080);
+      return { accountId: info.accountId, userId: info.userId, five, week, observed:query?.state.dataUpdatedAt };
     },
     get samples() { return samples; },
     merge,

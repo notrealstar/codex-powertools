@@ -98,9 +98,29 @@ export const sameUser = (a,b) => !!a?.userId && !!a.accountId && a.userId === b?
 export function createAccountSwitch(home, options = {}) {
   const binary = options.binary || path.join(process.env.LOCALAPPDATA ?? '', 'Programs','OpenAI','Codex','bin','codex.exe');
   if (!options.binary && (process.platform !== 'win32' || !existsSync(binary))) return null;
-  let current, state, lastId;
+  let current, state, lastId, directory, reading, checked = 0;
+  async function refresh() {
+    if (current || reading) return;
+    checked = Date.now();
+    const controller = reading = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    let client;
+    try {
+      client = (options.connect ?? connect)(home, binary, controller.signal);
+      await client.init();
+      const list = await client.rpc('accountSession/list', {refreshWorkspaceMetadata:false});
+      const { account } = await client.rpc('account/read', {refreshToken:false});
+      directory = list.sessions.filter(s => s.userId && s.selectedWorkspaceAccountId).map(s => ({
+        userId:s.userId, accountId:s.selectedWorkspaceAccountId,
+        email:s.email || '', name:s.displayName || '',
+        cli:!!s.isActive, plan:s.isActive ? account?.planType || '' : ''
+      }));
+    } catch { directory = null; }
+    finally { clearTimeout(timer); client?.close(); reading = null; }
+  }
   async function run(req) {
     const controller = new AbortController();
+    reading?.abort();
     current = controller;
     let timer = setTimeout(() => controller.abort('timeout'), 20000);
     const set = (status, extra = {}) => { state = {id:req.id,status,...extra}; };
@@ -132,19 +152,25 @@ export function createAccountSwitch(home, options = {}) {
       clearTimeout(timer);
       client?.close();
       current = null;
+      checked = 0;
     }
   }
   return {
+    get directory() {
+      if (Date.now() - checked > 300000) void refresh();
+      return directory;
+    },
     get state() { return state; },
     get busy() { return !!current; },
     handle(req) {
       if (!req || typeof req.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(req.id)) return;
+      if (req.action === 'refresh' && Date.now() - checked > 5000) return refresh();
       if (req.action === 'cancel' && state?.id === req.id) return current?.abort('cancel');
       if (req.action !== 'login' || req.id === lastId || !req.userId || !req.accountId) return;
       if (current) return;
       lastId = req.id;
       return run(req);
     },
-    close() { current?.abort('cancel'); }
+    close() { reading?.abort(); current?.abort('cancel'); }
   };
 }

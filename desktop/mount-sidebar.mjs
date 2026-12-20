@@ -1,4 +1,5 @@
 import { createAccountSwitch } from './account-switch.mjs';
+import { installDirectory } from './directory.mjs';
 import { installAccountPanel } from './account-panel.mjs';
 import { installQuotaRing } from './quota-ring.mjs';
 import { lstat, readdir, readFile } from 'node:fs/promises';
@@ -46,6 +47,7 @@ export function probeSidebar(expected) {
   if (!existing || existing.instance !== expected.instance) {
     return { mounted: false, visible: false, upToDate: false };
   }
+  existing.directory?.sync(expected.directory);
   const upToDate = existing.generatedAt === expected.generatedAt
     && existing.currentGeneratedAt === expected.currentGeneratedAt;
   existing.syncLocale?.(expected.codexLocale);
@@ -63,7 +65,7 @@ export async function createSidebarMounter(values = {}) {
     values.watch ? hasAntigravityClient() : false
   ]);
   const instance = randomUUID();
-  const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod, installI18n, installLiveQuota, mountComposerParticles, mountComposerBuddy, installUpdateControls, installUpdateToast, installQuotaRing, installAgyMentions, installAccountPanel, mountEntry];
+  const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod, installI18n, installLiveQuota, mountComposerParticles, mountComposerBuddy, installUpdateControls, installUpdateToast, installQuotaRing, installAgyMentions, installAccountPanel, installDirectory, mountEntry];
   const listen = values.watch ? createPageListener(function exchange(reply) {
     return window[Symbol.for('codex-powertools.sidebar')]?.agy?.exchange(reply);
   }, async ({ token, id, codexMentions }) => {
@@ -130,6 +132,7 @@ export async function createSidebarMounter(values = {}) {
         generatedAt: report.generatedAt,
         currentGeneratedAt: currentReport.generatedAt,
         codexMentions: values.antigravity?.snapshot(),
+        directory: accounts?.directory,
         accountState: accounts?.state,
         cycleResult: cycles?.result,
         updates: values.updates?.snapshot(),
@@ -154,6 +157,7 @@ export async function createSidebarMounter(values = {}) {
       agyAvailable: Boolean(listen),
       agyDetected,
       codexMentions: values.antigravity?.snapshot(),
+      directory: accounts?.directory,
       accountEnabled: !!accounts,
       accountState: accounts?.state,
       cycleAvailable: Boolean(cycles),

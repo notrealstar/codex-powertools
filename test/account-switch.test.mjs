@@ -98,3 +98,30 @@ test('local chat shortcut survives reload; verify desktop separately from CLI',(
   buttons.forget.onclick();
   assert.equal(items.size,0);
 });
+
+test('directory returns only account metadata and respects one refresh per interval', async () => {
+  let count = 0;
+  const client = {
+    async init() { count++; },
+    async rpc(method) {
+      if (method === 'account/read') return {account:{planType:'plus'}};
+      assert.equal(method, 'accountSession/list');
+      return {sessions:[
+        {sessionId:'private',isActive:true,userId:'a',selectedWorkspaceAccountId:'x',email:'example@example.org'},
+        {sessionId:'private2',isActive:false,userId:'b',selectedWorkspaceAccountId:'y'},
+        {sessionId:'empty'}
+      ]};
+    },
+    close(){}
+  };
+  const runner = createAccountSwitch('shared',{binary:'fake',connect:()=>client});
+  assert.equal(runner.directory,undefined);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(runner.directory.length,2);
+  assert.equal(runner.directory[0].plan,'plus');
+  assert.equal(runner.directory[1].plan,'');
+  assert.ok(!JSON.stringify(runner.directory).includes('private'));
+  runner.handle({action:'refresh',id});
+  assert.equal(count,1);
+  runner.close();
+});

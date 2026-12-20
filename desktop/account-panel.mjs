@@ -26,10 +26,11 @@ export function installAccountPanel(view, i18n, quota, close, enabled) {
     const resume = restore();
     const a = quota.cycleAccount?.();
     const busy = !!pending;
-    const message = !enabled ? 'unavailable' : status || (!a ? 'unknown' : running() ? 'busy' : 'ready');
+    const mismatch = el('login').dataset?.mismatch === 'true';
+    const message = !enabled ? 'unavailable' : status || (mismatch && 'mismatch') || (!a ? 'unknown' : running() ? 'busy' : 'ready');
     el('status').textContent = t(message);
-    el('identity').textContent = a ? t('current') + ' · …' + a.userId.slice(-6) : t('unknown');
-    el('login').disabled = !enabled || !a || busy || running() || status === 'restart';
+    el('identity').textContent = t('login');
+    el('login').disabled = !enabled || mismatch || !a || busy || running() || status === 'restart';
     el('login').textContent = t(confirm ? 'confirm' : 'login');
     el('cancel').hidden = !confirm && !busy;
     el('cancel').disabled = status === 'checking' || status === 'waiting';
@@ -38,7 +39,7 @@ export function installAccountPanel(view, i18n, quota, close, enabled) {
     el('forget').hidden = !resume || busy;
   }
   el('login').onclick = event => {
-    if (!event.isTrusted || !enabled || pending || running()) return;
+    if (!event.isTrusted || !enabled || el('login').dataset?.mismatch === 'true' || pending || running()) return;
     const a = quota.cycleAccount?.();
     if (!a) return;
     if (!confirm) { confirm = true; status = 'warning'; render(); return; }
