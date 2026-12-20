@@ -23,6 +23,17 @@ export function installAccountPanel(view, i18n, quota, close, enabled) {
   }
   let pending, request, status = '', last, confirm = false, requestedAt;
   let choice, confirmed;
+  const targetKey = key + '.target';
+  function savedTarget() {
+    try {
+      const record = JSON.parse(localStorage.getItem(targetKey));
+      if (record && record.expires > Date.now()) return record;
+    } catch {}
+    return null;
+  }
+  function matches(a,b) {
+    return !!a?.userId && !!a.accountId && a.userId===b?.userId && a.accountId===b?.accountId;
+  }
   function choose(next) {
     if (pending) return;
     if (JSON.stringify(choice) !== JSON.stringify(next)) {
@@ -36,33 +47,37 @@ export function installAccountPanel(view, i18n, quota, close, enabled) {
     const resume = restore();
     const a = quota.cycleAccount?.();
     const busy = !!pending;
+    const saved = savedTarget();
+    const desktop = choice?.desktop;
+    const target = desktop ? choice.target : saved;
+    const verified = matches(a,target);
     const mismatch = el('login').dataset?.mismatch === 'true' && !choice?.expectedCli;
     const message = !enabled ? 'unavailable' : status || (mismatch && 'mismatch') || (!a ? 'unknown' : running() ? 'busy' : 'ready');
-    el('status').textContent = t(message);
+    const guided = !busy && !confirm && (desktop || (saved && !choice?.target && !status));
+    el('status').textContent = t(guided ? (status==='storage' ? 'storage' : verified ? 'done' : 'desktopGuide') : message);
     el('identity').textContent = choice?.label || t('login');
-    if (el('reload')) {
-      el('reload').hidden = status !== 'restart' && el('login').dataset?.mismatch !== 'true';
-      el('reload').disabled = busy || running();
-    }
-    el('login').disabled = !enabled || mismatch || !a || busy || running();
-    el('login').textContent = t(confirm ? (choice?.native ? 'switchNow' : 'confirm') : 'login');
+    if (el('reload')) el('reload').hidden = true;
+    el('login').disabled = busy || !a || (desktop ? false : (!enabled || mismatch || running()));
+    el('login').textContent = t(desktop ? 'prepare' : confirm ? (choice?.native ? 'switchNow' : 'confirm') : 'login');
     el('cancel').hidden = !confirm && !busy;
     el('cancel').disabled = status === 'checking' || status === 'waiting';
     el('resume').hidden = !resume;
-    el('resume').disabled = !!pending || status === 'restart';
+    el('resume').disabled = !!pending || status === 'restart' || (!!target && !verified);
     el('forget').hidden = !resume || busy;
   }
-  if (el('reload')) el('reload').onclick = event => {
-    if (!event.isTrusted || pending || running()) return;
-    if (!window.confirm(t('reloadWarning'))) return;
-    const id = thread();
-    if (id) {
-      try { localStorage.setItem(key,JSON.stringify({thread:id,expires:Date.now()+86400000})); }
-      catch { status='storage'; render(); return; }
-    }
-    window.location.reload();
-  };
   el('login').onclick = event => {
+    if (event.isTrusted && choice?.desktop && !pending) {
+      const id = thread();
+      if (!id) { el('status').textContent = t('noThread'); return; }
+      const expires = Date.now()+86400000;
+      try {
+        localStorage.setItem(targetKey,JSON.stringify({...choice.target,expires}));
+        localStorage.setItem(key,JSON.stringify({thread:id,expires}));
+      } catch { status='storage'; render(); return; }
+      render();
+      el('status').textContent=t('savedGuide');
+      return;
+    }
     if (!event.isTrusted || !enabled || (el('login').dataset?.mismatch === 'true' && !choice?.expectedCli) || pending || running()) return;
     const a = quota.cycleAccount?.();
     if (!a) return;
@@ -76,7 +91,7 @@ export function installAccountPanel(view, i18n, quota, close, enabled) {
     confirm = false;
     const current = thread();
     if (current) {
-      try { localStorage.setItem(key, JSON.stringify({thread:current,expires:Date.now()+86400000})); }
+      try { localStorage.removeItem(targetKey); localStorage.setItem(key, JSON.stringify({thread:current,expires:Date.now()+86400000})); }
       catch { status = 'storage'; render(); return; }
     }
     requestedAt = Date.now();
@@ -97,12 +112,12 @@ export function installAccountPanel(view, i18n, quota, close, enabled) {
     render();
   };
   el('forget').onclick = () => {
-    try { localStorage.removeItem(key); } catch {}
+    try { localStorage.removeItem(key); localStorage.removeItem(targetKey); } catch {}
     render();
   };
   el('resume').onclick = event => {
     const resume = restore();
-    if (!event.isTrusted || !resume || pending || status === 'restart') return;
+    if (!event.isTrusted || el('resume').disabled || !resume || pending || status === 'restart') return;
     const row = document.querySelector('[data-app-action-sidebar-thread-host-id="local"][data-app-action-sidebar-thread-id="local:' + resume + '"],[data-app-action-sidebar-thread-host-id="local"][data-app-action-sidebar-thread-id="' + resume + '"]');
     if (thread() === resume) return close();
     if (row) { close(); row.click(); }

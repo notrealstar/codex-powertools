@@ -3,6 +3,10 @@ import path from 'node:path';
 
 export const MESSAGES = {
   'zh-CN': {
+    'account.prepare': '保存对话快捷方式',
+    'account.noThread': '请先打开本地对话。',
+    'account.desktopGuide': '请使用左下角 ChatGPT 个人菜单切换或重新登录。',
+    'account.savedGuide': '已保存一天。请完成任务，在 ChatGPT 切换账号后返回。',
     'account.wrong': '所选账号不一致，请核对应用和 CLI。',
     'account.switchNow': '确认切换',
     'account.nativeWarning': '请完成任务并保存草稿。继续时将共享对话上下文。',
@@ -292,6 +296,10 @@ export const MESSAGES = {
     'updates.msg.reasonStopped': '新版在验证完成前停止'
   },
   en: {
+    'account.prepare': 'Save chat shortcut',
+    'account.noThread': 'Open a local Codex chat first.',
+    'account.desktopGuide': 'Use the ChatGPT profile menu at bottom left. If account selection is missing, sign out and sign in with the desired email.',
+    'account.savedGuide': 'Shortcut saved for 24 hours. Finish tasks, change login in ChatGPT and return here to verify.',
     'account.wrong': 'Different account selected. Verify Desktop and CLI before sending.',
     'account.switchNow': 'Confirm switch',
     'account.nativeWarning': 'Finish tasks and save drafts. Continuing shares chat context with the selected account.',
@@ -581,6 +589,10 @@ export const MESSAGES = {
     'updates.msg.reasonStopped': 'New version stopped before verification completed'
   },
   ru: {
+    'account.prepare': 'Сохранить чат для возврата',
+    'account.noThread': 'Откройте локальный чат Codex и повторите попытку.',
+    'account.desktopGuide': 'Выбор карточки не меняет вход. Нажмите на профиль внизу слева в самом ChatGPT. Если нет выбора аккаунта, выйдите и войдите под нужной почтой.',
+    'account.savedGuide': 'Ссылка сохранена на сутки. Завершите задачи и смените вход в меню профиля ChatGPT. После входа откройте «Аккаунты» для проверки.',
     'account.wrong': 'В браузере выбран другой аккаунт. Перед отправкой проверьте вход в приложении и CLI.',
     'account.switchNow': 'Подтвердить смену',
     'account.nativeWarning': 'Завершите задачи и сохраните черновики. При продолжении чата контекст будет доступен выбранному аккаунту.',
@@ -588,8 +600,8 @@ export const MESSAGES = {
     'account.reloadWarning': 'Обновить окно без выхода из приложения? Сохраните черновики и завершите задачи во всех окнах. После обновления проверьте аккаунт.',
     'nav.accounts': 'Аккаунты',
     'account.current': 'Текущий пользователь',
-    'account.desc': 'Смена входа действует на локальный Codex и его CLI. Чаты и папки проектов останутся на компьютере. Облачные чаты ChatGPT не переносятся.',
-    'account.login': 'Сменить аккаунт',
+    'account.desc': 'Окно ChatGPT и CLI используют отдельные входы. Облачные чаты не переносятся. При продолжении локального диалога другой аккаунт может получить его контекст.',
+    'account.login': 'Вход в CLI',
     'account.confirm': 'Продолжить в браузере',
     'account.cancel': 'Отмена',
     'account.resume': 'Вернуться в локальный чат',
@@ -603,7 +615,7 @@ export const MESSAGES = {
     'account.browser': 'Завершите вход в браузере. Для отмены закройте вкладку входа и нажмите «Отмена».',
     'account.checking': 'Проверяем новый вход…',
     'account.waiting': 'Вход выполнен. Ждём подтверждения от окна Codex…',
-    'account.restart': 'CLI подтвердил вход. Обновите окно и проверьте аккаунт. Если он не сменился, войдите через меню приложения.',
+    'account.restart': 'Вход изменился только в CLI. Для смены аккаунта окна используйте профиль внизу слева в ChatGPT.',
     'account.mismatch': 'Вход CLI изменился. Обновите список и выберите аккаунт заново.',
     'account.same': 'Вход выполнен в тот же аккаунт. Выберите другой в браузере.',
     'account.done': 'Окно Codex подтвердило смену аккаунта.',

@@ -97,6 +97,18 @@ test('local chat shortcut survives reload; verify desktop separately from CLI',(
   assert.ok(closed);
   buttons.forget.onclick();
   assert.equal(items.size,0);
+  const guided=mount();
+  guided.choose({desktop:true,target:{userId:'first',accountId:'local'}});
+  click();
+  assert.equal(buttons.status.textContent,'account.savedGuide');
+  assert.ok(!guided.sync(), 'Desktop selection never launches CLI login');
+  assert.equal(buttons.resume.disabled,true);
+  mount();
+  assert.equal(buttons.resume.disabled,true);
+  active=req;
+  mount();
+  assert.equal(buttons.status.textContent,'account.done');
+  assert.equal(buttons.resume.disabled,false);
 });
 
 test('directory returns only account metadata and respects one refresh per interval', async () => {
