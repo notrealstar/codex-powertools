@@ -14,7 +14,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     previous.syncCodexMentions?.(payload.codexMentions);
     previous.update(report, currentReport);
     const action = previous.syncUpdates?.(payload.updates);
-    return { mounted: true, visible: previous.visible(), accountAction: previous.syncAccount?.(payload.accountState), cycle: previous.syncCycle(payload.cycleResult), action };
+    return { mounted: true, hidden: document.hidden, visible: previous.visible(), accountAction: previous.syncAccount?.(payload.accountState), cycle: previous.syncCycle(payload.cycleResult), action };
   }
   const reopen = previous?.isOpen();
   const state = previous?.state?.();
@@ -1006,7 +1006,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     open();
     host.scrollTop = state?.scrollTop ?? 0;
   }
-  return { mounted: entry.isConnected, cycle: syncCycle(payload.cycleResult), visible: entry.getBoundingClientRect().width > 0 };
+  return { mounted: entry.isConnected, cycle: syncCycle(payload.cycleResult), hidden: document.hidden, visible: entry.getBoundingClientRect().width > 0 };
 }
 
 // The daemon polls all windows. Only the foreground window should show the notice.

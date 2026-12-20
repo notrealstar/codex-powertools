@@ -253,3 +253,26 @@ test('restart rechecks stuck PID, never kills the process tree and waits before 
     assert.deepEqual(calls,same?[['/PID','42'],['/PID','42','/F'],'launch']:[['/PID','42']]);
   }
 });
+
+test('confirmed recovery closes both instances once and rejects changed or extra processes',async()=>{
+  const {restartConfirmedWindowsApps}=await import('../desktop/win32.mjs');
+  const snapshot=[1,2].map(pid=>({pid,started:pid*100,executablePath:'app.exe',hasCdp:pid===2}));
+  for (const mode of ['normal','reused','extra','late']) {
+    let rows=snapshot.slice(), launches=0;
+    if(mode==='reused') rows[0]={...rows[0],started:999};
+    if(mode==='extra') rows.push({...rows[0],pid:3});
+    const ok=await restartConfirmedWindowsApps(snapshot,{},'0',()=>{},{
+      list:async()=>rows,
+      close:async(pid,t,p,opts)=>{
+        assert.equal(opts.closeOnly,true);
+        assert.equal(await opts.verifyForce(),true);
+        rows=rows.filter(r=>r.pid!==pid);
+        return true;
+      },
+      wait:async()=>{ if(mode==='late') rows.push(snapshot[0]); },
+      launch:async()=>{assert.equal(rows.length,0);launches++;}
+    });
+    assert.equal(ok,mode==='normal');
+    assert.equal(launches,Number(ok));
+  }
+});

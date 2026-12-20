@@ -183,6 +183,7 @@ export function findWindowsCodexProcesses(rawInput, target = null, nowMs = Date.
       pid,
       name,
       executablePath,
+      ...(row.creationMs ? {started:creationMs} : {}),
       elapsedSeconds,
       command,
       hasCdp: Boolean(portMatch),
@@ -231,7 +232,7 @@ async function runPowerShell(script, envPatch = {}, timeout = 15000) {
 }
 
 
-export async function confirmWindowsRestart(from,to,invoke=runPowerShell) {
+export async function confirmWindowsRestart(from,to,invoke=runPowerShell,recovery=false) {
   const label = value => String(value || '…').replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,' ').slice(0,64);
   const answer=await invoke(`
 $ErrorActionPreference='Stop'
@@ -257,7 +258,7 @@ Add-Type -AssemblyName PresentationFramework
  <StackPanel Margin="24">
   <TextBlock FontSize="18" FontWeight="SemiBold" Text="Сменить аккаунт"/>
   <TextBlock Name="Profiles" Margin="0,14,0,10" TextWrapping="Wrap" FontSize="14" FontWeight="SemiBold"/>
-  <TextBlock TextWrapping="Wrap" LineHeight="19" Foreground="#C3C6CE" Text="Сохраните работу. ChatGPT полностью закроется, при необходимости принудительно. Несохранённые изменения могут пропасть."/>
+  <TextBlock TextWrapping="Wrap" LineHeight="19" Foreground="#C3C6CE" Text="Сохраните работу. Все экземпляры ChatGPT закроются, при необходимости принудительно. Несохранённые изменения могут пропасть."/>
   <TextBlock Margin="0,10,0,20" TextWrapping="Wrap" LineHeight="19" Foreground="#C3C6CE" Text="После запуска проверим вход и попробуем открыть этот локальный чат. Если профиль не сменится, потребуется вход через меню ChatGPT."/>
   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
    <Button Name="Back" IsCancel="True" Background="#303136" Content="Отмена" Margin="0,0,10,0"/>
@@ -268,9 +269,14 @@ Add-Type -AssemblyName PresentationFramework
 "@
 $dialog=[Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $markup))
 $dialog.FindName('Profiles').Text=$env:PT_FROM+'   →   '+$env:PT_TO
+if ($env:PT_RECOVERY -eq '1') {
+  $dialog.Content.Children[0].Text='Восстановить Powertools'
+  $dialog.Content.Children[3].Text='Запустится один экземпляр ChatGPT с Powertools. Аккаунт, чаты и проекты останутся без изменений.'
+  $dialog.FindName('Go').Content='Закрыть и запустить'
+}
 $dialog.FindName('Go').Add_Click({$dialog.DialogResult=$true})
 if ($dialog.ShowDialog() -eq $true) { 'approved' }
-`,{PT_FROM:label(from),PT_TO:label(to)},120000);
+`,{PT_FROM:label(from),PT_TO:label(to),PT_RECOVERY:recovery?"1":"0"},recovery?900000:120000);
   return answer.trim()==='approved';
 }
 
@@ -435,7 +441,8 @@ $ErrorActionPreference = 'SilentlyContinue'
 $names = @($env:PT_PROC_NAMES -split ';' | Where-Object { $_ })
 if ($names.Count -eq 0) { '[]'; exit 0 }
 $filter = ($names | ForEach-Object { "Name='" + $_.Replace("'", "''") + "'" }) -join ' OR '
-$procs = @(Get-CimInstance Win32_Process -Filter $filter | ForEach-Object {
+$session = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+$procs = @(Get-CimInstance Win32_Process -Filter $filter -ErrorAction Stop | Where-Object { $_.SessionId -eq $session } | ForEach-Object {
   [PSCustomObject]@{
     pid = [int]$_.ProcessId
     name = [string]$_.Name
@@ -711,7 +718,9 @@ export async function relaunchWindowsCodexProcess(pid, targetOrSpec, port = '0',
 
   // Account changes only target the confirmed application, never a terminal or child process tree.
   if (options.verifyForce && isAliveImpl(pid)) {
-    if (!await options.verifyForce()) return false;
+    const verified=await options.verifyForce();
+    if (!isAliveImpl(pid)) return !!options.closeOnly;
+    if (!verified) return false;
     options.accountLog?.('close-tray-process');
     try {
       await execFileImpl('taskkill.exe', ['/PID', String(pid), '/F'], { windowsHide:true, timeout:5000 });
@@ -739,9 +748,29 @@ export async function relaunchWindowsCodexProcess(pid, targetOrSpec, port = '0',
   }
 
   if (isAliveImpl(pid)) return false;
+  if (options.closeOnly) return true;
   await delayImpl(500);
   options.accountLog?.('launch');
   await launchImpl(targetOrSpec, port, options);
+  return true;
+}
+
+// Only close instances included in the confirmation. Recheck process creation time before force.
+export async function restartConfirmedWindowsApps(snapshot,target,port,log,options={}) {
+  const list=options.list ?? (()=>listWindowsCodexProcesses(target));
+  const same=(p,q)=>p.pid===q.pid && p.started===q.started && p.executablePath===q.executablePath;
+  if (!snapshot.length || !snapshot.every(p=>p.started && p.executablePath && p.executablePath===snapshot[0].executablePath && (!target.executablePath || normalizeWindowsPath(p.executablePath)===normalizeWindowsPath(target.executablePath)))) return false;
+  const initial=await list();
+  if (initial.length!==snapshot.length || !initial.every(p=>snapshot.some(q=>same(p,q)))) return false;
+  const results=await Promise.all(snapshot.map(p=>(options.close ?? relaunchWindowsCodexProcess)(p.pid,target,port,{
+    closeOnly:true,graceTimeoutMs:6000,accountLog:log,
+    verifyForce:async()=> (await list()).some(q=>same(p,q))
+  })));
+  if (!results.every(Boolean)) return false;
+  await (options.wait ?? delay)(900);
+  if ((await list()).length) return false;
+  log('launch');
+  await (options.launch ?? launchWindowsCodexWithCdp)(target,port);
   return true;
 }
 

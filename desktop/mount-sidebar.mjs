@@ -53,7 +53,7 @@ export function probeSidebar(expected) {
   existing.syncLocale?.(expected.codexLocale);
   existing.syncCodexMentions?.(expected.codexMentions);
   const action = existing.syncUpdates?.(expected.updates);
-  return { mounted: true, visible: existing.visible(), upToDate, action, accountAction: upToDate ? existing.syncAccount?.(expected.accountState) : undefined, cycle: existing.syncCycle?.(expected.cycleResult) };
+  return { mounted: true, hidden: document.hidden, visible: existing.visible(), upToDate, action, accountAction: upToDate ? existing.syncAccount?.(expected.accountState) : undefined, cycle: existing.syncCycle?.(expected.cycleResult) };
 }
 
 export async function createSidebarMounter(values = {}) {

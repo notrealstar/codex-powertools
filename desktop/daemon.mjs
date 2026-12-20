@@ -6,7 +6,7 @@ import { parseArgs, promisify } from 'node:util';
 import { createAntigravityBridge } from './antigravity-cdp.mjs';
 import { createSidebarMounter } from './mount-sidebar.mjs';
 import {
-  confirmWindowsRestart,
+  confirmWindowsRestart, restartConfirmedWindowsApps,
   createWindowsProcessQueryClient,
   describeWindowsTarget,
   discoverWindowsCodexTarget,
@@ -165,27 +165,22 @@ export async function runDaemon(options = {}) {
     : listCodexProcesses(macAppPath);
 
   const antigravity = createAntigravityBridge(options.home);
-  let attachedPid, approvedPid;
+  let attachedPid, approved;
   const accountLog = stage => log('[account] ' + stage);
   const confirmRestart = isWin ? async (from,to) => {
     const pid = attachedPid;
-    approvedPid = null;
-    if (!pid || !await confirmWindowsRestart(from,to) || pid !== attachedPid) return false;
-    approvedPid = pid;
+    approved = null;
+    const apps=await listWindowsCodexProcesses(winTarget);
+    if (!winTarget || !apps.some(p=>p.pid===pid && p.hasCdp) || apps.filter(p=>p.hasCdp).length!==1) return false;
+    if (!await confirmWindowsRestart(from,to) || pid !== attachedPid) return false;
+    approved = {pid,apps};
     return true;
   } : undefined;
   const restartApp = isWin ? async () => {
-    const pid = approvedPid;
-    approvedPid = null;
-    if (!pid || pid !== attachedPid) return false;
-    // The Windows package also starts a windowless helper without a port.
-    const attached = (await listProcesses()).filter(proc => proc.hasCdp);
-    if (!winTarget || !pid || attached.length !== 1 || attached[0].pid !== pid) return false;
-    return relaunchWindowsCodexProcess(pid, winTarget, cdpPort, {
-      graceTimeoutMs:6000, accountLog,
-      verifyForce:async () => (await listWindowsCodexProcesses(winTarget)).some(p =>
-        p.pid===pid && p.hasCdp && p.executablePath===attached[0].executablePath && p.cdpPort===attached[0].cdpPort)
-    });
+    const snapshot = approved;
+    approved = null;
+    if (!snapshot || snapshot.pid !== attachedPid) return false;
+    return restartConfirmedWindowsApps(snapshot.apps,winTarget,cdpPort,accountLog);
   } : undefined;
   const mountOnce = await createSidebarMounter({ confirmRestart, accountLog, restartApp, antigravity, home: options.home, app: macAppPath ?? options.app, watch: true, cache: true, updates: options.updates });
   mountOnce.warmup();
@@ -269,7 +264,7 @@ export async function runDaemon(options = {}) {
             const results = await mountOnce(decision.port);
             if (results.length && results.every(r => r.visible)) options.health?.('attached');
             if (results.some(r => r.visible)) {
-              setStatus('Codex Powertools 入口已显示');
+              setStatus(results.some(r=>r.visible && !r.hidden) ? 'Powertools подключён к видимому окну' : 'Powertools подключён только к скрытому окну');
               interval = 5000;
             } else {
               setStatus('等待 Codex 侧栏出现');
