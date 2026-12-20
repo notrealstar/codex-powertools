@@ -175,6 +175,10 @@ npm run desktop:preview -- --offline   # standalone offline preview (macOS)
 
 ---
 
+## Disclaimer
+
+This project is an unofficial third-party community tool and is not affiliated with or endorsed by OpenAI. It is intended solely for managing your own accounts and viewing local usage analytics. The software is provided "AS IS" without warranty of any kind; use it at your own risk and in compliance with OpenAI’s Terms of Use.
+
 ## Credits & License
 
 - Forked from [gaoyang/codex-powertools](https://github.com/gaoyang/codex-powertools).
