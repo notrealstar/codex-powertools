@@ -1,0 +1,150 @@
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import path from 'node:path';
+import { existsSync } from 'node:fs';
+
+// Keep OAuth URLs and accountSession IDs in the native client process.
+// No logout, credential snapshots or edits to thread/project storage.
+export function browserUrl(raw) {
+  const url = new URL(raw);
+  if (!['https://auth.openai.com', 'https://chatgpt.com', 'https://auth0.openai.com'].includes(url.origin)
+    || url.username || url.password) throw Error('origin');
+  return url.href;
+}
+
+function openBrowser(url) {
+  const exe = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const ps = spawn(exe, ['-NoProfile', '-NonInteractive', '-Command',
+    '$ErrorActionPreference="Stop"; Start-Process -FilePath ([Console]::ReadLine())'],
+    { windowsHide:true, stdio:['pipe','ignore','ignore'] });
+  ps.stdin.on('error', () => {});
+  ps.stdin.end(url + '\n');
+  return new Promise((resolve, reject) => {
+    ps.once('error', reject);
+    ps.once('exit', code => code === 0 ? resolve() : reject(Error('browser')));
+  });
+}
+
+export function connect(home, binary, signal) {
+  const env = { ...process.env, CODEX_HOME:home };
+  delete env.OPENAI_API_KEY;
+  delete env.CODEX_API_KEY;
+  const child = spawn(binary, ['app-server','--listen','stdio://'], {
+    cwd:path.dirname(binary), env, windowsHide:true, stdio:['pipe','pipe','ignore']
+  });
+  let id = 0, stopped = false;
+  const waiting = new Map(), results = new Map();
+  function close() {
+    if (stopped) return;
+    stopped = true;
+    signal.removeEventListener('abort', close);
+    for (const request of waiting.values()) request.reject(Error('closed'));
+    waiting.clear();
+    child.kill();
+  }
+  signal.addEventListener('abort', close, { once:true });
+  child.on('error', close).on('close', close);
+  child.stdin.on('error', close);
+  const send = message => child.stdin.write(JSON.stringify(message) + '\n');
+  createInterface({ input:child.stdout }).on('line', line => {
+    let m;
+    try { m = JSON.parse(line); } catch { return; }
+    if (m.method === 'account/login/completed') {
+      const key = 'login:' + m.params?.loginId;
+      results.set(key, m.params?.success === true);
+      waiting.get(key)?.resolve(results.get(key));
+      waiting.delete(key);
+    } else if (!m.method && waiting.has(m.id)) {
+      const call = waiting.get(m.id);
+      waiting.delete(m.id);
+      if (m.error) call.reject(Error('rpc'));
+      else call.resolve(m.result);
+    } else if (m.method && m.id != null) {
+      send({id:m.id, error:{ code:-32601, message:'Unsupported request' }});
+    }
+  });
+  const wait = key => new Promise((resolve,reject) => {
+    if (stopped) reject(Error('closed'));
+    else waiting.set(key, {resolve,reject});
+  });
+  async function rpc(method,params) {
+    if (stopped) throw Error('closed');
+    const reply = wait(++id);
+    send({id,method,params});
+    return reply;
+  }
+  return {
+    close, rpc,
+    async init() {
+      const hello = await rpc('initialize', {clientInfo:{name:'codex-powertools',version:'0.8.0'},capabilities:{experimentalApi:true}});
+      if (!hello.codexHome || path.resolve(hello.codexHome).toLowerCase() !== path.resolve(home).toLowerCase()) throw Error('home');
+      send({method:'initialized'});
+    },
+    completed(loginId) {
+      const key = 'login:' + loginId;
+      return results.has(key) ? results.get(key) : wait(key);
+    }
+  };
+}
+
+export async function readSession(client) {
+  const list = await client.rpc('accountSession/list', {refreshWorkspaceMetadata:false});
+  const s = list.sessions.find(x => x.isActive && x.sessionId === list.activeSessionId);
+  if (!s?.userId || !s.selectedWorkspaceAccountId) throw Error('identity');
+  return { userId:s.userId, accountId:s.selectedWorkspaceAccountId };
+}
+export const sameUser = (a,b) => !!a?.userId && !!a.accountId && a.userId === b?.userId && a.accountId === b?.accountId;
+
+export function createAccountSwitch(home, options = {}) {
+  const binary = options.binary || path.join(process.env.LOCALAPPDATA ?? '', 'Programs','OpenAI','Codex','bin','codex.exe');
+  if (!options.binary && (process.platform !== 'win32' || !existsSync(binary))) return null;
+  let current, state, lastId;
+  async function run(req) {
+    const controller = new AbortController();
+    current = controller;
+    let timer = setTimeout(() => controller.abort('timeout'), 20000);
+    const set = (status, extra = {}) => { state = {id:req.id,status,...extra}; };
+    set('starting');
+    let client;
+    try {
+      client = (options.connect ?? connect)(home, binary, controller.signal);
+      await client.init();
+      const before = await readSession(client);
+      if (!sameUser(before,req)) return set('mismatch');
+      const login = await client.rpc('account/login/start', {type:'chatgpt'});
+      if (login.type !== 'chatgpt' || !login.loginId) throw Error('login');
+      controller.signal.throwIfAborted();
+      await (options.open ?? openBrowser)(browserUrl(login.authUrl));
+      controller.signal.throwIfAborted();
+      clearTimeout(timer);
+      timer = setTimeout(() => controller.abort('timeout'), 600000);
+      set('browser');
+      if (!await client.completed(login.loginId)) throw Error('login');
+      set('checking');
+      clearTimeout(timer);
+      timer = setTimeout(() => controller.abort('timeout'), 20000);
+      const after = await readSession(client);
+      if (sameUser(before,after)) return set('same');
+      set('signed', {after, at:Date.now()});
+    } catch {
+      set(controller.signal.reason === 'cancel' ? 'cancelled' : 'failed');
+    } finally {
+      clearTimeout(timer);
+      client?.close();
+      current = null;
+    }
+  }
+  return {
+    get state() { return state; },
+    get busy() { return !!current; },
+    handle(req) {
+      if (!req || typeof req.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(req.id)) return;
+      if (req.action === 'cancel' && state?.id === req.id) return current?.abort('cancel');
+      if (req.action !== 'login' || req.id === lastId || !req.userId || !req.accountId) return;
+      if (current) return;
+      lastId = req.id;
+      return run(req);
+    },
+    close() { current?.abort('cancel'); }
+  };
+}

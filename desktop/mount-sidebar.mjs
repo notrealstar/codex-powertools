@@ -1,3 +1,5 @@
+import { createAccountSwitch } from './account-switch.mjs';
+import { installAccountPanel } from './account-panel.mjs';
 import { installQuotaRing } from './quota-ring.mjs';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -49,7 +51,7 @@ export function probeSidebar(expected) {
   existing.syncLocale?.(expected.codexLocale);
   existing.syncCodexMentions?.(expected.codexMentions);
   const action = existing.syncUpdates?.(expected.updates);
-  return { mounted: true, visible: existing.visible(), upToDate, action, cycle: existing.syncCycle?.(expected.cycleResult) };
+  return { mounted: true, visible: existing.visible(), upToDate, action, accountAction: existing.syncAccount?.(expected.accountState), cycle: existing.syncCycle?.(expected.cycleResult) };
 }
 
 export async function createSidebarMounter(values = {}) {
@@ -61,7 +63,7 @@ export async function createSidebarMounter(values = {}) {
     values.watch ? hasAntigravityClient() : false
   ]);
   const instance = randomUUID();
-  const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod, installI18n, installLiveQuota, mountComposerParticles, mountComposerBuddy, installUpdateControls, installUpdateToast, installQuotaRing, installAgyMentions, mountEntry];
+  const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod, installI18n, installLiveQuota, mountComposerParticles, mountComposerBuddy, installUpdateControls, installUpdateToast, installQuotaRing, installAgyMentions, installAccountPanel, mountEntry];
   const listen = values.watch ? createPageListener(function exchange(reply) {
     return window[Symbol.for('codex-powertools.sidebar')]?.agy?.exchange(reply);
   }, async ({ token, id, codexMentions }) => {
@@ -87,8 +89,12 @@ export async function createSidebarMounter(values = {}) {
   const currentCache = values.cache === false ? undefined : new Map();
   const home = values.home ?? defaultHome();
   const currentHome = values['preview-home'] ?? home;
+  const accounts = values.watch && !values.offline && !values['preview-home'] ? createAccountSwitch(currentHome) : null;
   const cycles = values.watch && !values.offline ? createCycleRunner(currentHome, values.app) : null;
-  const tickCycles = results => cycles?.tick(results.map(r => r.cycle));
+  const tickCycles = results => {
+    for (const result of results) void accounts?.handle(result.accountAction);
+    cycles?.tick(accounts?.busy ? [] : results.map(r => r.cycle));
+  };
   let report, currentReport;
   let refreshPromise;
   let lastMountedKey = '';
@@ -124,6 +130,7 @@ export async function createSidebarMounter(values = {}) {
         generatedAt: report.generatedAt,
         currentGeneratedAt: currentReport.generatedAt,
         codexMentions: values.antigravity?.snapshot(),
+        accountState: accounts?.state,
         cycleResult: cycles?.result,
         updates: values.updates?.snapshot(),
         codexLocale
@@ -147,6 +154,8 @@ export async function createSidebarMounter(values = {}) {
       agyAvailable: Boolean(listen),
       agyDetected,
       codexMentions: values.antigravity?.snapshot(),
+      accountEnabled: !!accounts,
+      accountState: accounts?.state,
       cycleAvailable: Boolean(cycles),
       cycleResult: cycles?.result,
       offline: values.offline
@@ -160,7 +169,7 @@ export async function createSidebarMounter(values = {}) {
     return results;
   }
   mountOnce.warmup = () => ensureReports().catch(() => {});
-  mountOnce.close = () => listen?.close();
+  mountOnce.close = () => { accounts?.close(); listen?.close(); };
   return mountOnce;
 }
 

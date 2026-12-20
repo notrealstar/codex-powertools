@@ -1,5 +1,5 @@
 // All injected functions are bundled from this repository by the local launcher.
-export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota, mountParticles, mountBuddy, installUpdateControls, installUpdateToast, installQuotaRing, installAgyMentions, mountEntry) {
+export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota, mountParticles, mountBuddy, installUpdateControls, installUpdateToast, installQuotaRing, installAgyMentions, installAccountPanel, mountEntry) {
   const key = Symbol.for('codex-powertools.sidebar');
   const previous = window[key];
   if (!payload) {
@@ -13,7 +13,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     previous.syncCodexMentions?.(payload.codexMentions);
     previous.update(report, currentReport);
     const action = previous.syncUpdates?.(payload.updates);
-    return { mounted: true, visible: previous.visible(), cycle: previous.syncCycle(payload.cycleResult), action };
+    return { mounted: true, visible: previous.visible(), accountAction: previous.syncAccount?.(payload.accountState), cycle: previous.syncCycle(payload.cycleResult), action };
   }
   const reopen = previous?.isOpen();
   const state = previous?.state?.();
@@ -702,6 +702,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       subscribe: () => () => {},
       dispose() {}
     };
+  const accounts = installAccountPanel?.(view, i18n, liveQuota, close, payload.accountEnabled);
   const ring = installQuotaRing(i18n);
   function syncRing() {
     const live = liveQuota.samples.find(sample => sample.limitId === 'codex');
@@ -803,7 +804,8 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     selectTab('overview');
   });
   function selectTab(next) {
-    if (tab !== next) host.scrollTop = 0;
+    if (tab !== next) { accounts?.reset(); host.scrollTop = 0; }
+    if (next === 'accounts') accounts?.render();
     hideHeatTip();
     if (next !== 'overview') closeDatePicker();
     tab = next;
@@ -829,6 +831,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     syncRing();
     host.lang = i18n.locale;
     i18n.applyDom(view);
+    accounts?.render();
     if (languageSelect) languageSelect.value = i18n.preference;
     scaleLess.textContent = t('overview.scaleLess');
     scaleMore.textContent = t('overview.scaleMore');
@@ -862,6 +865,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     $('h1').focus({ preventScroll: true });
   }
   function close() {
+    accounts?.reset();
     hideHeatTip();
     closeDatePicker();
     host.remove();
@@ -934,7 +938,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const ringTimer = setInterval(syncRing, 15000);
   const api = {
     agy,
-    syncCycle, syncUpdates, syncCodexMentions: appearance.syncCodexMentions,
+    syncAccount: accounts?.sync, syncCycle, syncUpdates, syncCodexMentions: appearance.syncCodexMentions,
     syncLocale: next => i18n.setHostLocale(next),
     instance: payload.instance,
     generatedAt: report.generatedAt,

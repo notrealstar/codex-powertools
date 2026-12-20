@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { browserUrl, createAccountSwitch } from '../desktop/account-switch.mjs';
+import { installAccountPanel } from '../desktop/account-panel.mjs';
+
+const id = '11111111-1111-4111-8111-111111111111';
+const req = { action:'login', id, userId:'first', accountId:'local' };
+function fixture(initial='first', next='second', wait) {
+  const calls = [];
+  let closed = false;
+  const runner = createAccountSwitch('shared', {
+    binary:'fake',
+    connect(home, _, signal) {
+      assert.equal(home,'shared');
+      return {
+        async init() {},
+        async rpc(method,params) {
+          calls.push(method);
+          if (method === 'account/login/start') {
+            assert.deepEqual(params, {type:'chatgpt'});
+            return {type:'chatgpt',loginId:'test',authUrl:'https://auth.openai.com/authorize?state=private'};
+          }
+          assert.equal(method,'accountSession/list');
+          return {activeSessionId:'s',sessions:[{sessionId:'s',isActive:true,userId:calls.length === 1 ? initial : next,selectedWorkspaceAccountId:'local'}]};
+        },
+        completed: () => wait ? wait(signal) : true,
+        close() {closed = true;}
+      };
+    },
+    open(url) {assert.match(url,/^https:\/\/auth\.openai\.com\//);}
+  });
+  return {runner, calls, closed:()=>closed};
+}
+test('switch uses browser auth, retains same home and never publishes URLs',async()=>{
+  const f = fixture();
+  await f.runner.handle(req);
+  assert.equal(f.runner.state.status,'signed');
+  assert.equal(f.runner.state.after.userId,'second');
+  assert.ok(!JSON.stringify(f.runner.state).includes('private'));
+  assert.ok(f.closed());
+  await f.runner.handle(req);
+  assert.deepEqual(f.calls,['accountSession/list','account/login/start','accountSession/list']);
+});
+test('account mismatch aborts before login',async()=>{
+  const f = fixture('other');
+  await f.runner.handle(req);
+  assert.equal(f.runner.state.status,'mismatch');
+  assert.equal(f.calls.length,1);
+});
+test('same account is not counted as a switch',async()=>{
+  const f = fixture('first','first');
+  await f.runner.handle(req);
+  assert.equal(f.runner.state.status,'same');
+});
+test('cancellation releases client and prevents simultaneous login',async()=>{
+  const f = fixture('first','second',signal=>new Promise((_,reject)=>signal.addEventListener('abort',reject)));
+  const task = f.runner.handle(req);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.runner.state.status,'browser');
+  f.runner.handle({...req,id:id.replace('1','2')});
+  f.runner.handle({...req,action:'cancel'});
+  await task;
+  assert.equal(f.runner.state.status,'cancelled');
+  assert.ok(f.closed());
+  assert.equal(f.calls.length,2);
+});
+test('reject external or insecure browser targets',()=>{
+  for (const url of ['file:///tmp','http://auth.openai.com','https://auth.openai.com.example.org','https://bad@chatgpt.com']) assert.throws(()=>browserUrl(url));
+});
+test('local chat shortcut survives reload; verify desktop separately from CLI',()=>{
+  const items = new Map(), buttons = {};
+  const view = {querySelector:sel=>buttons[sel.slice(9)]??={}};
+  let active = req, closed = false, busy = false;
+  const row={getAttribute:k=>k.endsWith('host-id')?'local':'local:'+id};
+  const doc={querySelector:s=>s.includes('thread-active')?row:busy?{}:null};
+  const storage={getItem:k=>items.get(k), setItem:(k,v)=>items.set(k,v), removeItem:k=>items.delete(k)};
+  const factory = Function('document','localStorage','return ('+installAccountPanel.toString()+')')(doc,storage);
+  const mount=()=>factory(view,{t:s=>s},{cycleAccount:()=>active},()=>{closed=true;},true);
+  const panel=mount();
+  const click=()=>buttons.login.onclick({isTrusted:true});
+  buttons.login.onclick({isTrusted:false});
+  assert.equal(panel.sync(),undefined);
+  busy=true;click();assert.equal(panel.sync(),null);busy=false;
+  click();assert.equal(buttons.status.textContent,'account.warning');click();
+  const request=panel.sync();
+  assert.equal(request.action,'login');
+  assert.ok(items.size);
+  const result={id:request.id, status:'signed',at:Date.now()-20000,after:{userId:'second',accountId:'local'}};
+  panel.sync(result);
+  assert.equal(buttons.status.textContent,'account.restart');
+  active=result.after;
+  panel.sync(result);
+  assert.equal(buttons.status.textContent,'account.done');
+  mount();
+  assert.equal(buttons.resume.hidden,false);
+  buttons.resume.onclick({isTrusted:true});
+  assert.ok(closed);
+  buttons.forget.onclick();
+  assert.equal(items.size,0);
+});

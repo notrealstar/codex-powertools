@@ -190,6 +190,10 @@ export function installLiveQuota(enabled = true) {
   sync(true);
 
   return {
+    async refreshIdentity() {
+      // Re-read through Desktop's own query client. Never replace its identity with CLI data.
+      await client?.refetchQueries?.({ queryKey:['vscode','account-info'], type:'active' });
+    },
     cycleAccount() {
       const queries = client?.getQueryCache()?.getAll() ?? [];
       const info = queries.find(q => q.queryKey?.[0] === 'vscode' && q.queryKey[1] === 'account-info'

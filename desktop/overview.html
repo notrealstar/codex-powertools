@@ -248,6 +248,11 @@ button:disabled {cursor:default}
 .setting-head:last-child {border-bottom:0}
 .setting-head small {display:block;margin-top:3px}
 #quota .setting-head > div {flex:1;min-width:0}
+nav.segmented {flex-wrap:wrap}
+#accounts .account-buttons {display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+#accounts [hidden] {display:none}
+#accounts small {display:block;line-height:1.5;margin-top:8px}
+#account-status {font-size:13px;line-height:1.5;margin-top:14px;color:var(--text)}
 #cycle-status {block-size:1lh;overflow:auto}
 @container (max-width:480px) { #cycle-status {block-size:2lh} }
 .setting-head select {flex:none}
@@ -350,7 +355,7 @@ input[type=search]:focus-visible {outline:0}
 </style>
 <main aria-label="Codex Powertools">
   <header><div class="brand"><span class="brand-icon"></span><h1 tabindex="-1">Codex Powertools</h1></div>
-    <nav class="segmented" aria-label="看板视图" data-i18n-aria="nav.aria"><button data-tab="overview" data-i18n="nav.overview">概览</button><button data-tab="requests" data-i18n="nav.requests">请求</button><button data-tab="quota" data-i18n="nav.quota">额度</button><button data-tab="settings" data-i18n="nav.settings">设置</button></nav>
+    <nav class="segmented" aria-label="看板视图" data-i18n-aria="nav.aria"><button data-tab="overview" data-i18n="nav.overview">概览</button><button data-tab="requests" data-i18n="nav.requests">请求</button><button data-tab="quota" data-i18n="nav.quota">额度</button><button data-tab="accounts" data-i18n="nav.accounts">Accounts</button><button data-tab="settings" data-i18n="nav.settings">设置</button></nav>
   </header>
   <section id="overview">
     <div class="filters">
@@ -410,6 +415,21 @@ input[type=search]:focus-visible {outline:0}
     <article><div class="table-wrap"><table><thead><tr><th data-i18n="table.time">时间</th><th data-i18n="table.modelThread">模型 / 会话</th><th class="numeric" data-i18n="table.input">输入</th><th class="numeric" data-i18n="table.cacheRead">缓存读取</th><th class="numeric" data-i18n="table.hitRate">命中率</th><th class="numeric" data-i18n="table.output">输出</th><th class="numeric" data-i18n="table.totalTokens">总 Tokens</th></tr></thead><tbody></tbody></table></div>
       <div class="empty" hidden></div>
       <div class="pager"><output aria-live="polite"></output><button id="prev" data-i18n="requests.prevPage">上一页</button><button id="next" data-i18n="requests.nextPage">下一页</button></div>
+    </article>
+  </section>
+  <section id="accounts" hidden>
+    <article>
+      <h2 id="account-identity"></h2>
+      <small data-i18n="account.desc"></small>
+      <div class="account-buttons">
+        <button class="btn btn-primary" id="account-login" type="button"></button>
+        <button class="btn" id="account-cancel" type="button" data-i18n="account.cancel" hidden></button>
+      </div>
+      <div role="status" id="account-status"></div>
+      <div class="account-buttons">
+        <button class="btn" id="account-resume" type="button" data-i18n="account.resume" hidden></button>
+        <button class="btn" id="account-forget" type="button" data-i18n="account.forget" hidden></button>
+      </div>
     </article>
   </section>
   <section id="quota" aria-label="额度快照" data-i18n-aria="quota.sectionAria" hidden>
