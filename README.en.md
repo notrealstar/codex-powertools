@@ -1,33 +1,59 @@
 <div align="center">
 
-# Codex Powertools
+# Codex Powertools RU
 
-**Local usage dashboard and visual effects for the Codex desktop app**
+**Multi-account manager, local usage & quota dashboard, burn-curve analytics, No-TUN proxy, and visual effects for Codex Desktop**
 
-[![Latest release](https://img.shields.io/github/v/release/gaoyang/codex-powertools)](https://github.com/gaoyang/codex-powertools/releases/latest) [![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-43853D)](package.json) [![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Version](https://img.shields.io/badge/version-0.18.0-2563EB)](package.json) [![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-43853D)](package.json) [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-16A34A)](package.json) [![Windows & macOS](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-555555)](#quick-start) [![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[简体中文](README.md) | **English**
+[Русский](README.md) | **English**
 
 </div>
 
 ---
 
-## Overview
+An extended fork of [gaoyang/codex-powertools](https://github.com/gaoyang/codex-powertools) with full Russian localization and power-user features inspired by [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools).  
+Built strictly with the **Node.js standard library (zero npm dependencies)**, attached locally to **Codex Desktop** over loopback CDP (`127.0.0.1`), with no external telemetry.
 
-**Codex Powertools** uses only the Node.js standard library (zero third-party dependencies) and mounts lightly into the Codex desktop app over local loopback CDP (`127.0.0.1`) without uploading any data:
+## Highlights
 
-- **Usage Dashboard**: Track local token usage, input cache hit rate, activity heatmap, model and project breakdowns, 31-day request history, and 5-hour / weekly quota snapshots (with an optional toggle to automatically start the next 5-hour window after reset).
-- **Group active threads** shows shortcuts below Powertools for loaded sidebar threads that are unread, working or waiting for input or approval. A badge shows the requested action. Completed threads stay in the group with a dot until read. This is on by default and can be disabled in Settings.
-- **Reference Antigravity conversations** is on by default when Powertools detects an installed Antigravity client at startup. Your choice in Settings takes precedence. Type `@agy-` in the Codex composer. Filter the Antigravity section of the native @ menu by project or title. Click a result or use the arrows and `Enter` or `Tab` to insert an undoable file mention. Press `Esc` to cancel. Open the matching project and add a request such as “Read this excerpt and continue the task.”
-- **Reference Codex conversations in Antigravity** when the desktop client already has CDP enabled. Type `@codex-` or `@codex-keyword` to filter by project or title. Click a result or use the arrow keys and `Enter` / `Tab` to insert a native file mention.
-- **Composer & Sidebar Beam**: Animated border glow on the composer and active sidebar threads while Codex is working, with built-in palettes, custom color stops, and independent speed controls.
-- **Pixel Tide**: An optional composer effect with cursor-following pixels that flow into the send button. Preview composer effects interactively in Appearance Settings.
-- **Terminal Buddy**: A pixel companion walks along the top edge of the idle composer, takes a little roadster for a spin, then hops out to wave and nap.
-- **Power Slider Particle Effects**: Gradient halo and particle animations on the model picker slider that respond to reasoning effort tiers and fast mode.
-- **Software updates**: Powertools checks for updates when Codex starts and shows a notification in the upper-right corner when a release is available. Hover over **New** next to Powertools in the sidebar to see the version, then click to update. You’ll be asked to confirm if Codex needs to restart.
-- **Bilingual UI**: Supports English and Simplified Chinese, and follows language changes in Codex immediately in Auto mode.
+### Single-Instance Multi-Account Manager
+- **One-click switching inside one normal Codex window**: operates on a single standard `ChatGPT.exe` / Codex Desktop instance — no `--user-data-dir`, no duplicate profiles, and shared local projects & thread history.
+- **Non-disruptive browser OAuth & background quota refresh**: adding accounts, re-authenticating, and refreshing inactive account quotas run via an isolated `codex app-server` without interrupting your open Codex window.
+- **Full account controls**: live 5-hour & 7-day quota bars, sidebar quick-switch popover, search, plan filters, email masking, disable/exclude toggle, and smart auto-switch on quota exhaustion.
+- **Token rotation safety**: atomic `~/.codex/auth.json` writes, encrypted `auth.json.bak` backup, and `lastRefresh` downgrade protection.
 
-Built with tribute to and inspired by [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools).
+### OS-Level Credential Encryption
+- Saved account slots (`~/.codex/powertools/accounts/slots/*.json`) and `auth.json.bak` are stored inside a `codex-powertools-protected-v1` envelope:
+  - **Windows**: DPAPI (`ProtectedData`, `CurrentUser` scope) with per-slot entropy.
+  - **macOS**: Keychain (`codex-powertools-account`).
+- Existing plaintext slots are migrated automatically on startup, with a live `🔒 DPAPI (N/N)` / `🔒 Keychain (N/N)` status badge in the Accounts header.
+
+### Account Notes & Subscription Expiry Dates
+- Store an **alias**, free-form **note**, and **subscription expiry date** (with a one-click `+30d` shortcut) for every account.
+- Displays remaining-day badges and expiry warnings (`≤ 7d` / `Expired`) in both the hero card and account list, and supports searching by alias, email, or note.
+
+### 7-Day Quota Pace Line & Burn Curves
+- **Weekly pace marker**: vertical ideal 7-day pace tick on weekly quota bars across the **Accounts**, **Overview**, and **Quota** tabs, showing pace status (ahead / on pace / behind), daily budget, and projected runway.
+- **SVG Burn Curves**: expandable `5h` and `7d` quota burn charts rendered with smooth monotonic cubic-Bezier curves and a dashed ideal 7-day pace guide.
+
+### Built-In No-TUN Proxy (HTTP / HTTPS / SOCKS5)
+- Works without a system TUN/VPN driver: passes `--proxy-server` and `--proxy-bypass-list` to Codex Desktop and forwards proxy env vars to background `codex app-server` processes (quota refresh and OAuth login).
+- **Local proxy auto-detection**: scans Windows Registry (`Internet Settings`), macOS `scutil`, environment variables, and common local ports (Clash, v2rayN, Nekoray, sing-box, etc.) with `SOCKS5` / `HTTP` detection.
+- **Live connectivity probe**: runs a real HTTP CONNECT / SOCKS5 + TLS handshake to `chatgpt.com:443` and reports latency.
+- **Automatic loopback bypass**: always preserves `localhost,127.0.0.1,::1` so local CDP and OAuth loopback callbacks keep working.
+- **Apply & Restart Codex**: gracefully relaunches the single Codex Desktop window with the updated proxy settings from **Settings → Proxy (No-TUN)**.
+
+### Trilingual Interface (RU / EN / ZH-CN)
+- Full Russian, English, and Simplified Chinese UI across Overview, Quota, Request Log, Accounts, Proxy, Settings, Updates, and thread search. Automatically follows Codex language or switches instantly in **Settings → Interface language**.
+
+### Core Codex Powertools Features
+- **Usage Dashboard**: local token usage, input cache hit rate, activity heatmap, model & project breakdowns, 31-day request history, and optional auto-start for the next 5-hour quota window.
+- **Active Threads Group**: unified sidebar shortcuts for working, unread, and approval-waiting threads.
+- **Antigravity Cross-References**: `@agy-` mentions inside Codex and `@codex-` mentions inside Antigravity.
+- **Visual Effects**: Composer & Sidebar Beam, **Pixel Tide**, **Terminal Buddy**, and model picker **Power Slider** particles.
+
+---
 
 ## Preview
 
@@ -39,7 +65,7 @@ Built with tribute to and inspired by [Agy Powertools](https://github.com/WhiteB
 
 | Beam | Pixel Tide |
 | :---: | :---: |
-| <img src="docs/assets/textbox.gif" alt="Composer beam" width="400" /> | <img src="docs/assets/pixel-tide.gif" alt="Pixel Tide follows the cursor and flows into the send button" width="400" /> |
+| <img src="docs/assets/textbox.gif" alt="Composer beam" width="400" /> | <img src="docs/assets/pixel-tide.gif" alt="Pixel Tide" width="400" /> |
 
 ### Model Picker Power Slider
 
@@ -47,136 +73,112 @@ Built with tribute to and inspired by [Agy Powertools](https://github.com/WhiteB
   <img src="docs/assets/slider.gif" alt="Model Picker Power Slider" width="560" />
 </p>
 
-### Appearance & Language Settings
+### Settings & Sidebar Entry
 
-![Settings Panel](docs/assets/settings.png)
+| Settings Panel | Sidebar Entry |
+| :---: | :---: |
+| <img src="docs/assets/settings.png" alt="Settings Panel" width="460" /> | <img src="docs/assets/entry.png" alt="Sidebar Entry" width="240" /> |
 
-### Sidebar Entry
-
-Click **Powertools** below **More** in the new sidebar. Click again or press `Esc` to return to your workspace. The older narrow sidebar still uses the dashboard icon on the left.
-
-The native usage ring at the bottom of the sidebar shows the lower of the 5-hour and weekly percentages remaining. Hover or click to see the reset countdown for each limit.
-
-<p align="center">
-  <img src="docs/assets/entry.png" alt="Sidebar Entry" width="280" />
-</p>
+---
 
 ## Quick Start
 
-- **Requirements**: Node.js 22 or newer (22.15+ or 24+ recommended for reading `.jsonl.zst` compressed history).
-- **Platform Support**: Seamless background daemon (`npm run setup`) supports **macOS** (`LaunchAgent`) and **Windows** (user-level `HKCU\...\Run` autostart + hidden supervisor, no admin rights needed, supporting MSIX and standard `.exe` installs); standalone preview (`npm run desktop:preview`) currently targets macOS.
+- **Requirements**: Git and **Node.js 22+** (**22.15+** or **24+** recommended for `.jsonl.zst` compressed history).
+- **Platform Support**:
+  - **Windows**: user-level `HKCU\...\Run` autostart + hidden supervisor, no admin rights needed; auto-detects MSIX (`OpenAI.Codex` / `OpenAI.ChatGPT`) and standard `.exe` installs.
+  - **macOS**: user-level `LaunchAgent`, no admin rights needed.
 
-### Option 1: Let Your AI Agent Install It (Recommended)
+### Option 1: Manual Terminal Setup (Windows / macOS)
 
-Copy the prompt below to your AI agent (such as Codex, Claude Code, or Antigravity) to handle cloning, environment checks, background daemon registration, and status verification automatically:
-
-```text
-Please install Codex Powertools for me:
-https://github.com/gaoyang/codex-powertools
-
-Follow these steps:
-1. Read README.en.md and docs/INSTALL_AGENT.md first.
-2. Clone the repo to a permanent directory
-   (default ~/.codex-powertools; do not use a temp directory)
-   and check out the latest stable release tag (vX.Y.Z; do not install directly from main).
-3. Verify Node.js >= 22, then run `npm run setup`.
-4. Do not modify or clear my existing Codex sessions or config,
-   and do not force-quit a running Codex / ChatGPT desktop app.
-5. Run `npm run status` to verify and report back;
-   if the app is already running and needs a restart, let me know.
-```
-
-See [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md) for detailed agent installation steps.
-
-### Option 2: Manual Terminal Setup (macOS / Windows Background Daemon)
-
-Clone the repository at the latest stable release tag (currently `v0.7.0`; check [Releases](https://github.com/gaoyang/codex-powertools/releases/latest)) to a permanent location and run setup once to register the background daemon (`LaunchAgent` on macOS, or user-level `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` autostart + hidden supervisor on Windows; no admin rights and no `npm install` needed):
+No `npm install` is required (zero dependencies):
 
 ```sh
-git clone --branch v0.7.0 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
-cd ~/.codex-powertools
+git clone https://github.com/notrealstar/codex-powertools.git codex-powertools-ru
+cd codex-powertools-ru
 npm run setup
+npm run status
 ```
 
 Runtime files are installed to:
-- **macOS**: `~/Library/Application Support/Codex Powertools/`
 - **Windows**: `%LOCALAPPDATA%\Codex Powertools\`
+- **macOS**: `~/Library/Application Support/Codex Powertools/`
 
-Keep the cloned directory for status checks, uninstalling, and development.
-
-Once installed, **you do not need to launch a second app, keep a terminal open, or pass debug flags manually**: open Codex normally from Spotlight/Dock (macOS) or the Start Menu/Taskbar (Windows), and the background daemon automatically attaches Powertools over a random local loopback CDP port. If Codex is already open during setup, quit and reopen it once, or run `npm run setup -- --relaunch` to restart immediately.
-
-Common options (passed after `--`):
-
-- `--app <path-or-package>`: Defaults to `/Applications/ChatGPT.app` on macOS; on Windows auto-detects MSIX packages (`OpenAI.Codex` / `OpenAI.ChatGPT`) or standard `.exe` installs, or accepts an `.exe` path or `msix:<PackageFamilyName>`
-- `--port <port>`: Pin the CDP port (default `0`, assigns a random free port)
-- `--home <dir>`: Specify the Codex log directory (defaults to `CODEX_HOME` or `~/.codex`)
-- `--relaunch`: Gracefully restart a running non-CDP instance immediately
-
-Check status or uninstall (note `npm run uninstall`, not `npm uninstall`):
+After setup, open Codex normally from the Start Menu, Taskbar, Spotlight, or Dock — the background daemon automatically attaches Powertools over a random local loopback CDP port.  
+If Codex is already running during setup, quit and reopen it once, or run:
 
 ```sh
-cd ~/.codex-powertools
-npm run status                 # Inspect daemon, app process, and CDP port status
-npm run uninstall              # Stop/remove background daemon and unmount entry
+npm run setup -- --relaunch
 ```
 
-### Offline Preview Window (macOS)
+Common options (`npm run setup -- ...`):
+- `--app <path-or-package>` — specify `.exe`, `.app`, or Windows MSIX (`msix:<PackageFamilyName>`).
+- `--port <port>` — pin the CDP port (default `0`, random free loopback port).
+- `--home <dir>` — override the Codex home directory (defaults to `CODEX_HOME` or `~/.codex`).
+- `--relaunch` — immediately restart a running Codex instance and attach CDP.
 
-To try the UI without affecting your daily profile, run an isolated test window from the repo directory:
+### Option 2: Let Your AI Agent Install It
+
+```text
+Please install Codex Powertools RU from:
+https://github.com/notrealstar/codex-powertools
+
+Steps:
+1. Read README.en.md and docs/INSTALL_AGENT.md.
+2. Clone the repository into a permanent directory (not temp) from the main branch.
+3. Verify Node.js >= 22 and run `npm run setup` (no `npm install` needed).
+4. Do not modify or delete my existing Codex sessions/config, and do not force-close Codex without asking.
+5. Verify with `npm run status` and tell me if Codex needs a restart.
+```
+
+### Updating & Uninstalling
+
+To update this fork while keeping Russian localization, multi-account switching, and No-TUN proxy:
 
 ```sh
-npm run desktop:preview -- --offline
+cd codex-powertools-ru
+git pull --ff-only
+npm run setup
+npm run status
 ```
 
-Offline preview runs a local mock server that returns fixed test replies. You can click Skip on onboarding and confirm opening ChatGPT. Inside Codex, click the dashboard icon in the left sidebar and open Settings to customize the composer beam, sidebar thread beam, and power slider effects. To use OpenAI models, run `npm run desktop:preview` and sign in.
+> [!NOTE]
+> The built-in update checker points to upstream `gaoyang/codex-powertools` releases. Update this fork via `git pull --ff-only && npm run setup`.
 
-## Data Methodology
-
-- Scans `sessions`, `archived_sessions`, and `session_index.jsonl` inside the Codex data directory in read-only mode. Compressed `.jsonl.zst` history requires Node.js with Zstd support (22.15+ or 24+). Use `--home DIR` to override the data directory. Parsed files are cached and re-read only when modified.
-- Modern per-turn records are deduplicated by session and response ID. Legacy logs use positive cumulative deltas; legacy branch snapshots that inherit parent totals are skipped with a notice, so actual usage for some older branches may be higher.
-- Input cache hit rate equals cached input tokens divided by total input tokens. Search and date filters reflect local logs only and cannot cover other devices or deleted sessions.
-- Quota displays the latest sampled window per rate-limit ID from local logs (which may already have passed its reset time), or an empty state when no samples exist.
-- `@agy-` reads metadata from `~/.gemini/antigravity/conversation_summaries.db` in read-only mode (requires Node.js with `node:sqlite`). Selecting a conversation saves a Markdown snapshot of up to 10 recent messages, prioritizing the last three user requests (about 6,000 characters total, falling back to the preview) under `$CODEX_HOME/agy-references/`, normally `~/.codex/agy-references/`. Codex needs access to this local file. References do not switch workspaces or refresh automatically. Removing a mention leaves the snapshot on disk. Deleting the file breaks existing references.
-- The daemon and `npm run desktop` only connect to the loopback port advertised in the default Antigravity profile’s `DevToolsActivePort` after checking the client identity. They never turn on Antigravity CDP or restart it. The separate “Reference Codex conversations in Antigravity” switch in Settings defaults to on when CDP is available. It turns off and is disabled while disconnected. Reconnecting preserves your manual choice.
-- `@codex-` uses `node:sqlite` to list unarchived main threads from `$CODEX_HOME/state_5.sqlite` in read-only mode. Selecting a thread reads its rollout under `sessions/` and saves a user and assistant excerpt under `$CODEX_HOME/codex-references/`. Tool calls, tool results and reasoning records are excluded. Removing the mention leaves the local snapshot on disk. Review it before sending and make sure Antigravity can access the file.
-
-## Development & Preview
-
-### Hot Reload
-
-`npm run desktop` and `npm run desktop:preview` enable hot reload by default. Saving workspace JavaScript, HTML, or CSS files re-mounts Powertools in place while preserving the active tab and beam preview. Offline mock reply edits also apply on the next request. Changes to the preview launcher, startup flags, or model config require restarting the preview command.
-
-### Standalone Preview (macOS)
+Status & uninstall (note `npm run uninstall`, not `npm uninstall`):
 
 ```sh
-npm run desktop:preview -- --port 9222           # Online, sign in to use OpenAI models
-npm run desktop:preview -- --offline --port 9222 # Offline, uses local mock replies
+npm run status     # inspect background daemon, Codex process, and CDP port
+npm run uninstall  # stop and remove autostart and background daemon
 ```
 
-This launches `/Applications/ChatGPT.app` with isolated temporary Electron and Codex directories and mounts Powertools automatically. Passing `--port 9222` pins CDP to `127.0.0.1:9222`; omitting `--port` chooses a random port and prints the address. Use distinct ports when running online and offline windows side by side.
+---
 
-You can also connect to a running local model server that supports the OpenAI Responses API (`/v1/responses`) without credentials:
+## Data Storage & Security
+
+- **Usage logs**: scanned locally in read-only mode from `~/.codex/sessions`, `archived_sessions`, and `session_index.jsonl`.
+- **Account vault**: `~/.codex/powertools/accounts/`:
+  - `index.json` — metadata (aliases, notes, expiry dates, quota cache, auto-switch settings);
+  - `slots/<id>.json` and `auth.json.bak` — OAuth credentials encrypted via Windows DPAPI (`CurrentUser`) or macOS Keychain;
+  - `quota-history.json` — local burn-curve history samples.
+- **Proxy config**: `~/.codex/powertools/proxy.json` (credentials are masked in UI displays).
+- **Local chat context note**: project directories and local history remain intact across switches, so continuing an existing local thread sends its context under the newly selected account. Cloud chats and account-specific permissions stay with their original account.
+
+---
+
+## Development & Testing
 
 ```sh
-npm run desktop:preview -- --local-url http://127.0.0.1:11434/v1 --local-model MODEL
+npm test                               # run unit tests (node --test)
+npm run desktop                        # attach with hot reload
+npm run desktop:preview -- --offline   # standalone offline preview (macOS)
 ```
 
-Total local usage aggregates daily Codex logs together with still-present temporary preview logs (`--home DIR` overrides the daily log directory), while current preview usage reads only the active preview session. Press Ctrl+C to close the preview and stats process.
+---
 
-## Reference Implementation
+## Credits & License
 
-- Beam — [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools/tree/7614efa)
-- Pixel Tide — [Jakub Antalík’s post on X](https://x.com/Jakubantalik/status/2123457524070273426)
+- Forked from [gaoyang/codex-powertools](https://github.com/gaoyang/codex-powertools).
+- Multi-account management, OS credential encryption, quota burn curves, and No-TUN proxy inspired by [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools).
+- Pixel Tide — [Jakub Antalík on X](https://x.com/Jakubantalik/status/2123457524070273426).
 
-## Verification
-
-```sh
-npm test
-```
-
-Tests run against fixture data in temporary directories covering per-turn and cumulative usage, branch/archive deduplication, malformed log lines, local date boundaries, search scope, cache hot-reloading, lightweight CDP liveness probing, multi-port fallback, stable Node path resolution, Antigravity index lookup and `@agy-` mention bridging, and daemon / LaunchAgent configuration generation.
-
-## License
-
-This project is open-sourced under the [MIT License](LICENSE).
+Open-sourced under the [MIT License](LICENSE).
