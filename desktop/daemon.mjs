@@ -182,7 +182,7 @@ export async function runDaemon(options = {}) {
     if (!snapshot || snapshot.pid !== attachedPid) return false;
     return restartConfirmedWindowsApps(snapshot.apps,winTarget,cdpPort,accountLog);
   } : undefined;
-  const mountOnce = await createSidebarMounter({ confirmRestart, accountLog, restartApp, antigravity, home: options.home, app: macAppPath ?? options.app, watch: true, cache: true, updates: options.updates });
+  const mountOnce = await createSidebarMounter({ accountBinary:winTarget?.executablePath && path.join(path.dirname(winTarget.executablePath),"resources","codex.exe"), confirmRestart, accountLog, restartApp, antigravity, home: options.home, app: macAppPath ?? options.app, watch: true, cache: true, updates: options.updates });
   mountOnce.warmup();
   const state = {
     ignoredPids: new Set(),

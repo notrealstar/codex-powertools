@@ -305,3 +305,22 @@ test('history card requires browser sign-in and matching user and workspace befo
     assert.equal(starts,Number(expected==='prepared'));
   }
 });
+
+test('add keeps current user and verifies two logins in a fresh process without replacing login',async()=>{
+  for(const [supported,persisted,status] of [[false,true,'savedOnly'],[true,true,'added'],[true,false,'addFailed']]){
+    let clients=0,added=0,opened=0;
+    const runner=createAccountSwitch('shared',{binary:'fake',open(){opened++},connect(){
+      const n=++clients;
+      return {init(){},close(){},completed:async id=>id==='ok',async rpc(method,args){
+        if(method==='accountSession/add'){assert.deepEqual(args,{});added++;return {loginId:'ok',authUrl:'https://auth.openai.com/authorize'}}
+        assert.equal(method,'accountSession/list');
+        const sessions=[{sessionId:'A',isActive:true,userId:'first',selectedWorkspaceAccountId:'local'}];
+        if(n===2 && persisted) sessions.push({sessionId:'B',userId:'second',selectedWorkspaceAccountId:'other'});
+        return {activeSessionId:'A',sessions,supportsChatgptAccountSwitching:supported};
+      }};
+    }});
+    await runner.handle({...req,action:'add'});
+    assert.equal(runner.state.status,status);
+    assert.deepEqual([clients,added,opened],[2,1,1]);
+  }
+});

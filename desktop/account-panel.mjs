@@ -39,11 +39,22 @@ export function installAccountPanel(view, i18n, quota, close, enabled, showStatu
     if (JSON.stringify(choice) !== JSON.stringify(next)) {
       choice = next;
       confirm = false;
-      if (!['restart','done','wrong'].includes(status)) status = '';
+      if (!['restart','done','wrong','savedOnly','added','addFailed','addUnavailable'].includes(status)) status = '';
     }
     render();
   }
   let switching;
+  function addAccount(event,expectedCli) {
+    if (!event.isTrusted || !enabled || pending || !expectedCli) return;
+    const a=quota.cycleAccount?.();
+    if (!a || running()) { status='busy'; render(); return; }
+    confirm=false;
+    requestedAt=Date.now();
+    pending=crypto.randomUUID();
+    request={id:pending,action:'add',userId:a.userId,accountId:a.accountId,expectedCli};
+    status='starting';
+    render();
+  }
   function quick(event) {
     if (!event.isTrusted || pending || !enabled || !choice?.quick) return;
     const a = quota.cycleAccount?.();
@@ -69,8 +80,9 @@ export function installAccountPanel(view, i18n, quota, close, enabled, showStatu
     const message = !enabled ? 'unavailable' : status || (mismatch && 'mismatch') || (!a ? 'unknown' : running() ? 'busy' : 'ready');
     const guided = !choice?.quick && !busy && !confirm && !status && (desktop || (saved && !choice?.target && !status));
     el('status').textContent = t(guided ? (status==='storage' ? 'storage' : verified ? 'done' : 'desktopGuide') : message);
-    el('identity').textContent = switching?.label || choice?.label || t('login');
+    el('identity').textContent = choice?.managed && !choice?.target ? i18n.t('nav.accounts') : switching?.label || choice?.label || t('login');
     if (el('reload')) el('reload').hidden = true;
+    el('login').hidden = !!choice?.managed && !choice?.target;
     el('login').disabled = busy || !a || (desktop ? false : (!enabled || mismatch || running()));
     el('login').textContent = t(choice?.browser ? 'browserSwitch' : choice?.quick ? 'quick' : desktop ? 'prepare' : confirm ? (choice?.native ? 'switchNow' : 'confirm') : 'login');
     el('cancel').hidden = switching ? status!=='browser' : !confirm && !busy;
@@ -119,7 +131,7 @@ export function installAccountPanel(view, i18n, quota, close, enabled, showStatu
   el('cancel').onclick = event => {
     if (!event.isTrusted) return;
     confirm = false;
-    if (request?.action === 'login') {
+    if (['login','add'].includes(request?.action)) {
       request = pending = null;
       status = 'cancelled';
     } else if (pending) request = {id:pending, action:'cancel'};
@@ -216,7 +228,7 @@ export function installAccountPanel(view, i18n, quota, close, enabled, showStatu
     }
     const out = request;
     request = null;
-    if (out?.action === 'login' && running()) {
+    if (['login','add'].includes(out?.action) && running()) {
       pending = null;
       status = '';
       render();
@@ -226,5 +238,5 @@ export function installAccountPanel(view, i18n, quota, close, enabled, showStatu
     return out;
   }
   render();
-  return {sync, render, choose, quick, reset() { if (confirm) { confirm = false; status = ''; } }};
+  return {sync, render, choose, quick, addAccount, reset() { if (confirm) { confirm = false; status = ''; } }};
 }

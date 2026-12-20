@@ -208,7 +208,8 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
       if(row.five||row.week) meters(item,row);
       else node(item,'div','muted',tr('Лимиты появятся после входа','Limits available after sign-in','登录后可查看额度'));
       const actions=node(item,'div','line');
-      if(!row.active) button(actions,available(row)?tr('С перезапуском ↻','Restart ↻','重启 ↻'):browserNeeded(row)?i18n.t('account.browserSwitch'):tr('Проверить вход','Check login','检查登录'),event=>selectRow(row,event));
+      if(!row.active && savedOnly(row)) node(actions,'span','sub',tr('Вход сохранён','Saved','已保存'));
+      else if(!row.active) button(actions,available(row)?tr('С перезапуском ↻','Restart ↻','重启 ↻'):browserNeeded(row)?i18n.t('account.browserSwitch'):tr('Проверить вход','Check login','检查登录'),event=>selectRow(row,event));
       {
         const edit = button(actions,'✎',()=>{
           const input=document.createElement('input');
@@ -268,8 +269,9 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
     return line;
   }
   const available = row => !row.active && !!users?.some(u=>u.cli) &&
-    users.some(u=>JSON.stringify([u.userId,u.accountId])===row.id);
-  const browserNeeded = row => !row.active && !!users?.some(u=>u.cli) && !available(row);
+    users.some(u=>(u.cli || u.switchable) && JSON.stringify([u.userId,u.accountId])===row.id);
+  const savedOnly = row => users?.some(u=>!u.cli && !u.switchable && JSON.stringify([u.userId,u.accountId])===row.id);
+  const browserNeeded = row => !(users?.length>1 && users.some(u=>u.managed)) && !row.active && !!users?.some(u=>u.cli) && !available(row) && !savedOnly(row);
   function selectRow(row,event) {
     selected=row.active?null:row.id;
     sync();
@@ -283,7 +285,7 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
       card.setAttribute('aria-current','true');
       icon(node(line,'span','check'),'done',13);
     } else {
-      node(line,'span','caption',available(row)?tr('С перезапуском ↻','Restart ↻','重启 ↻'):browserNeeded(row)?tr('Через браузер','Browser','浏览器'):tr('Проверить вход','Check login','检查登录'));
+      node(line,'span','caption',available(row)?tr('С перезапуском ↻','Restart ↻','重启 ↻'):savedOnly(row)?tr('Сохранён','Saved','已保存'):browserNeeded(row)?tr('Через браузер','Browser','浏览器'):tr('Проверить вход','Check login','检查登录'));
     }
     const limits=node(card,'span','limits');
     for (const [id,w,label] of [['five',row.five,tr('5ч','5h','5时')],['week',row.week,tr('7д','7d','7天')]]) {
@@ -347,7 +349,7 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
     updateTimes();
     const commands=node(pop,'div','commands');
     for(const [symbol,text,fn] of [
-      ['plus',tr('Вход в CLI','CLI sign-in','添加账号'),add],
+      ...(users?.some(u=>u.managed) ? [] : [['plus',tr('Вход в CLI','CLI sign-in','添加账号'),add]]),
       ['users',manage,()=>show('accounts')],
       ['settings',i18n.t('nav.settings'),()=>show('settings')]
     ]){
@@ -435,23 +437,32 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
     const mismatch = !!current && !!cli && !cli.active;
     const target = rows.find(r=>r.id===selected);
     const ids = r => r && ({userId: r.userId || JSON.parse(r.id)[0], accountId:r.accountId || JSON.parse(r.id)[1]});
-    const native = !!target && !!cli && target.id!==cli.id && users?.some(u=>key(u)===target.id);
+    const native = !!target && !!cli && target.id!==cli.id && users?.some(u=>u.switchable && key(u)===target.id);
     const desktop = !!target && !target.active && !native;
     const label = desktop ? tr('Вход в приложении · ','Desktop sign-in · ','应用登录 · ') + target.label : target ? (native ? tr('Сменить вход CLI · ','Switch CLI · ','切换至 ') :
       tr('Вход в CLI · ','CLI sign-in · ','浏览器登录 · ')) + target.label : null;
     view.querySelector('#account-login').dataset.mismatch = String(mismatch);
-    panel?.choose({fromLabel:current?.label,toLabel:target?.label,browser:!!target && browserNeeded(target),quick:!!target && (available(target)||browserNeeded(target)),expectedCli:ids(cli),target:ids(target),native:!!native,desktop,label});
+    panel?.choose({managed:!!cli?.managed,fromLabel:current?.label,toLabel:target?.label,browser:!!target && browserNeeded(target),quick:!!target && (available(target)||browserNeeded(target)),expectedCli:ids(cli),target:ids(target),native:!!native,desktop,label});
     if (mismatch) {
       const note=node(root,'div','notice');
       const text=node(note,'div','grow');
       node(text,'b','',tr('В окне и CLI разные аккаунты','Desktop and CLI differ','窗口和 CLI 账号不同'));
-      node(text,'div','sub',tr('Если после перезапуска профиль не изменится, войдите через меню ChatGPT. Кнопка справа меняет только CLI.','Sign in to the CLI with the desktop account.','请使用窗口账号登录 CLI。'));
-      button(note,tr('Войти в CLI','Sign in to CLI','同步登录'),()=>{selected=current.id;sync();show('accounts',true);});
+      node(text,'div','sub',tr('Если после перезапуска профиль не изменится, войдите через меню ChatGPT. Проверьте аккаунт перед отправкой сообщений.','Sign in to the CLI with the desktop account.','请使用窗口账号登录 CLI。'));
+      if (!(cli.managed && users.length>1)) button(note,tr('Войти в CLI','Sign in to CLI','同步登录'),()=>{selected=current.id;sync();show('accounts',true);});
     }
     const head=node(root,'div','bar');
     node(head,'strong','',i18n.t('nav.accounts')+' ('+rows.length+')');
     const add=()=>{selected=null;sync();show('accounts',true);};
-    button(head,login,add);
+    if(cli?.managed && users.length===1) {
+      button(head,tr('＋ Сохранить второй вход','＋ Save second login','＋ 添加第二个账号'),event=>{
+        if (!event.isTrusted) return;
+        selected=null;
+        sync();
+        show('accounts',true);
+        panel?.addAccount(event,ids(cli));
+      });
+    } else if (!cli?.managed) button(head,login,add);
+    if (cli?.managed && !cli.switchable) node(root,'div','notice',i18n.t(users.length>1?'account.savedOnly':'account.addHint'));
     const tools=node(root,'div','bar');
     const search=node(tools,'input','grow');
     search.type='search';search.placeholder=tr('Поиск по аккаунту или псевдониму','Search accounts or aliases','搜索账号或昵称');

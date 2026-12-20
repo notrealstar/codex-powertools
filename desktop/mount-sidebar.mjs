@@ -91,7 +91,7 @@ export async function createSidebarMounter(values = {}) {
   const currentCache = values.cache === false ? undefined : new Map();
   const home = values.home ?? defaultHome();
   const currentHome = values['preview-home'] ?? home;
-  const accounts = values.watch && !values.offline && !values['preview-home'] ? createAccountSwitch(currentHome, {restartApp:values.restartApp,confirmRestart:values.confirmRestart,log:values.accountLog}) : null;
+  const accounts = values.watch && !values.offline && !values['preview-home'] ? createAccountSwitch(currentHome, {bundled:values.accountBinary,restartApp:values.restartApp,confirmRestart:values.confirmRestart,log:values.accountLog}) : null;
   const cycles = values.watch && !values.offline ? createCycleRunner(currentHome, values.app) : null;
   const tickCycles = results => {
     for (const result of results) void accounts?.handle(result.accountAction);
