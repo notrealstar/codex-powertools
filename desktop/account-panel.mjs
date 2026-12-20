@@ -51,7 +51,7 @@ export function installAccountPanel(view, i18n, quota, close, enabled, showStatu
     requestedAt=Date.now();
     pending=crypto.randomUUID();
     switching={...choice,from:a,thread:thread()};
-    request={id:pending,action:'switchRestart',fromLabel:choice.fromLabel,toLabel:choice.toLabel,userId:a.userId,accountId:a.accountId,
+    request={id:pending,action:'switchRestart',browser:choice.browser,fromLabel:choice.fromLabel,toLabel:choice.toLabel,userId:a.userId,accountId:a.accountId,
       expectedCli:choice.expectedCli,target:choice.target,native:choice.native};
     confirm=false;
     status='checking';
@@ -63,17 +63,17 @@ export function installAccountPanel(view, i18n, quota, close, enabled, showStatu
     const busy = !!pending;
     const saved = savedTarget();
     const desktop = choice?.desktop;
-    const target = desktop ? choice.target : saved;
+    const target = switching?.target || (choice?.quick || desktop ? choice.target : saved);
     const verified = matches(a,target);
     const mismatch = el('login').dataset?.mismatch === 'true' && !choice?.expectedCli;
     const message = !enabled ? 'unavailable' : status || (mismatch && 'mismatch') || (!a ? 'unknown' : running() ? 'busy' : 'ready');
     const guided = !choice?.quick && !busy && !confirm && !status && (desktop || (saved && !choice?.target && !status));
     el('status').textContent = t(guided ? (status==='storage' ? 'storage' : verified ? 'done' : 'desktopGuide') : message);
-    el('identity').textContent = choice?.label || t('login');
+    el('identity').textContent = switching?.label || choice?.label || t('login');
     if (el('reload')) el('reload').hidden = true;
     el('login').disabled = busy || !a || (desktop ? false : (!enabled || mismatch || running()));
-    el('login').textContent = t(choice?.quick ? 'quick' : desktop ? 'prepare' : confirm ? (choice?.native ? 'switchNow' : 'confirm') : 'login');
-    el('cancel').hidden = !!switching || !confirm && !busy;
+    el('login').textContent = t(choice?.browser ? 'browserSwitch' : choice?.quick ? 'quick' : desktop ? 'prepare' : confirm ? (choice?.native ? 'switchNow' : 'confirm') : 'login');
+    el('cancel').hidden = switching ? status!=='browser' : !confirm && !busy;
     el('cancel').disabled = status === 'checking' || status === 'waiting';
     el('resume').hidden = !resume;
     el('resume').disabled = !!pending || status === 'restart' || (!!target && !verified);
@@ -178,7 +178,7 @@ export function installAccountPanel(view, i18n, quota, close, enabled, showStatu
         } catch { status='storage'; }
       } else if (result?.id===pending) status=result.status;
       else if (Date.now()-requestedAt>30000) status='failed';
-      if (!['checking','starting','confirmRestart','restarting'].includes(status)) {
+      if (!['checking','starting','confirmRestart','browser','restarting'].includes(status)) {
         switching=pending=request=null;
         render();
         return;

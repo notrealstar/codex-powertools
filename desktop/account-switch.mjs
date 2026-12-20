@@ -134,7 +134,7 @@ export function createAccountSwitch(home, options = {}) {
         if (!options.confirmRestart || !options.restartApp || !req.target?.userId || !req.target.accountId) return set('failed');
         clearTimeout(timer);
         set('confirmRestart');
-        const approved=await options.confirmRestart(req.fromLabel,req.toLabel);
+        const approved=await options.confirmRestart(req.fromLabel,req.toLabel,req.browser===true);
         controller.signal.throwIfAborted();
         if (!approved) return set('cancelled');
         set('checking');
@@ -148,7 +148,7 @@ export function createAccountSwitch(home, options = {}) {
       if (req.action === 'switchRestart') {
         if (!options.restartApp || !req.target?.userId || !req.target.accountId) return set('failed');
         if (sameUser(before, req.target)) return set('prepared',{after:before,at:Date.now()});
-        if (!req.native) return set('mismatch');
+        if (!req.native && req.browser!==true) return set('mismatch');
       }
       if (req.native && req.target && !sameUser(before, req.target)) {
         const list = await client.rpc('accountSession/list', {refreshWorkspaceMetadata:false});
@@ -178,7 +178,7 @@ export function createAccountSwitch(home, options = {}) {
       const after = await readSession(client);
       if (req.target && !sameUser(after,req.target)) return set('wrong');
       if (sameUser(req,after) && sameUser(before,after)) return set('same');
-      set('signed', {after, at:Date.now()});
+      set(req.action==='switchRestart' ? 'prepared' : 'signed', {after, at:Date.now()});
     } catch {
       set(controller.signal.reason === 'cancel' ? 'cancelled' : 'failed');
     } finally {

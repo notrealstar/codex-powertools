@@ -232,7 +232,7 @@ async function runPowerShell(script, envPatch = {}, timeout = 15000) {
 }
 
 
-export async function confirmWindowsRestart(from,to,invoke=runPowerShell,recovery=false) {
+export async function confirmWindowsRestart(from,to,invoke=runPowerShell,recovery=false,browser=false) {
   const label = value => String(value || '…').replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,' ').slice(0,64);
   const answer=await invoke(`
 $ErrorActionPreference='Stop'
@@ -269,6 +269,10 @@ Add-Type -AssemblyName PresentationFramework
 "@
 $dialog=[Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $markup))
 $dialog.FindName('Profiles').Text=$env:PT_FROM+'   →   '+$env:PT_TO
+if ($env:PT_BROWSER -eq '1') {
+  $dialog.Content.Children[3].Text='В браузере выберите указанный аккаунт. Вход в CLI изменится. Перезапуск начнётся только при совпадении аккаунта и рабочего пространства. Затем проверим вход в окне ChatGPT.'
+  $dialog.FindName('Go').Content='Войти и перезапустить'
+}
 if ($env:PT_RECOVERY -eq '1') {
   $dialog.Content.Children[0].Text='Восстановить Powertools'
   $dialog.Content.Children[3].Text='Запустится один экземпляр ChatGPT с Powertools. Аккаунт, чаты и проекты останутся без изменений.'
@@ -276,7 +280,7 @@ if ($env:PT_RECOVERY -eq '1') {
 }
 $dialog.FindName('Go').Add_Click({$dialog.DialogResult=$true})
 if ($dialog.ShowDialog() -eq $true) { 'approved' }
-`,{PT_FROM:label(from),PT_TO:label(to),PT_RECOVERY:recovery?"1":"0"},recovery?900000:120000);
+`,{PT_FROM:label(from),PT_TO:label(to),PT_BROWSER:browser?"1":"0",PT_RECOVERY:recovery?"1":"0"},recovery?900000:120000);
   return answer.trim()==='approved';
 }
 

@@ -167,12 +167,12 @@ export async function runDaemon(options = {}) {
   const antigravity = createAntigravityBridge(options.home);
   let attachedPid, approved;
   const accountLog = stage => log('[account] ' + stage);
-  const confirmRestart = isWin ? async (from,to) => {
+  const confirmRestart = isWin ? async (from,to,browser) => {
     const pid = attachedPid;
     approved = null;
     const apps=await listWindowsCodexProcesses(winTarget);
     if (!winTarget || !apps.some(p=>p.pid===pid && p.hasCdp) || apps.filter(p=>p.hasCdp).length!==1) return false;
-    if (!await confirmWindowsRestart(from,to) || pid !== attachedPid) return false;
+    if (!await confirmWindowsRestart(from,to,undefined,false,browser) || pid !== attachedPid) return false;
     approved = {pid,apps};
     return true;
   } : undefined;

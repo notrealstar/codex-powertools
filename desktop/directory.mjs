@@ -208,7 +208,7 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
       if(row.five||row.week) meters(item,row);
       else node(item,'div','muted',tr('Лимиты появятся после входа','Limits available after sign-in','登录后可查看额度'));
       const actions=node(item,'div','line');
-      if(!row.active) button(actions,available(row)?tr('С перезапуском ↻','Restart ↻','重启 ↻'):tr('Выбрать','Select','选择'),event=>selectRow(row,event));
+      if(!row.active) button(actions,available(row)?tr('С перезапуском ↻','Restart ↻','重启 ↻'):browserNeeded(row)?i18n.t('account.browserSwitch'):tr('Проверить вход','Check login','检查登录'),event=>selectRow(row,event));
       {
         const edit = button(actions,'✎',()=>{
           const input=document.createElement('input');
@@ -269,10 +269,11 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
   }
   const available = row => !row.active && !!users?.some(u=>u.cli) &&
     users.some(u=>JSON.stringify([u.userId,u.accountId])===row.id);
+  const browserNeeded = row => !row.active && !!users?.some(u=>u.cli) && !available(row);
   function selectRow(row,event) {
     selected=row.active?null:row.id;
     sync();
-    if (available(row)) panel?.quick(event);
+    if (available(row) || browserNeeded(row)) panel?.quick(event);
     show('accounts',!row.active);
   }
   function compactCard(row) {
@@ -282,7 +283,7 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
       card.setAttribute('aria-current','true');
       icon(node(line,'span','check'),'done',13);
     } else {
-      node(line,'span','caption',available(row)?tr('С перезапуском ↻','Restart ↻','重启 ↻'):row.at?date(row.at):row.cli?'CLI':tr('Нет данных','No data','暂无数据'));
+      node(line,'span','caption',available(row)?tr('С перезапуском ↻','Restart ↻','重启 ↻'):browserNeeded(row)?tr('Через браузер','Browser','浏览器'):tr('Проверить вход','Check login','检查登录'));
     }
     const limits=node(card,'span','limits');
     for (const [id,w,label] of [['five',row.five,tr('5ч','5h','5时')],['week',row.week,tr('7д','7d','7天')]]) {
@@ -439,7 +440,7 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
     const label = desktop ? tr('Вход в приложении · ','Desktop sign-in · ','应用登录 · ') + target.label : target ? (native ? tr('Сменить вход CLI · ','Switch CLI · ','切换至 ') :
       tr('Вход в CLI · ','CLI sign-in · ','浏览器登录 · ')) + target.label : null;
     view.querySelector('#account-login').dataset.mismatch = String(mismatch);
-    panel?.choose({fromLabel:current?.label,toLabel:target?.label,quick:!!target && available(target),expectedCli:ids(cli),target:ids(target),native:!!native,desktop,label});
+    panel?.choose({fromLabel:current?.label,toLabel:target?.label,browser:!!target && browserNeeded(target),quick:!!target && (available(target)||browserNeeded(target)),expectedCli:ids(cli),target:ids(target),native:!!native,desktop,label});
     if (mismatch) {
       const note=node(root,'div','notice');
       const text=node(note,'div','grow');

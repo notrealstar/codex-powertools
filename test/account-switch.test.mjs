@@ -5,11 +5,11 @@ import { installAccountPanel } from '../desktop/account-panel.mjs';
 
 const id = '11111111-1111-4111-8111-111111111111';
 const req = { action:'login', id, userId:'first', accountId:'local' };
-function fixture(initial='first', next='second', wait) {
+function fixture(initial='first', next='second', wait, options={}) {
   const calls = [];
   let closed = false;
   const runner = createAccountSwitch('shared', {
-    binary:'fake',
+    binary:'fake', ...options,
     connect(home, _, signal) {
       assert.equal(home,'shared');
       return {
@@ -126,6 +126,18 @@ test('local chat shortcut survives reload; verify desktop separately from CLI',(
   mount().sync(launched);
   assert.ok(!closed);
   active=req;
+  const browserPanel=mount();
+  browserPanel.choose({quick:true,browser:true,desktop:true,expectedCli:req,target});
+  assert.equal(buttons.login.textContent,'account.browserSwitch');
+  click();
+  const signIn=browserPanel.sync();
+  assert.equal(signIn.browser,true);
+  browserPanel.sync({id:signIn.id,status:'browser'});
+  assert.equal(buttons.cancel.hidden,false);
+  buttons.cancel.onclick({isTrusted:true});
+  assert.deepEqual(browserPanel.sync({id:signIn.id,status:'browser'}),{id:signIn.id,action:'cancel'});
+  browserPanel.sync({id:signIn.id,status:'cancelled'});
+  assert.equal(buttons.status.textContent,'account.cancelled');
   const retry=mount();
   retry.choose({quick:true,desktop:true,expectedCli:target,target});
   retry.quick({isTrusted:true});
@@ -274,5 +286,22 @@ test('confirmed recovery closes both instances once and rejects changed or extra
     });
     assert.equal(ok,mode==='normal');
     assert.equal(launches,Number(ok));
+  }
+});
+
+test('history card requires browser sign-in and matching user and workspace before restart',async()=>{
+  for (const [next,accountId,expected] of [['second','local','prepared'],['first','local','wrong'],['second','other','wrong']]) {
+    let starts=0, browser;
+    const f=fixture('first',next,undefined,{
+      confirmRestart:async(a,b,needed)=>{browser=needed;return true;},
+      restartApp:async()=>{starts++;return true;}
+    });
+    await f.runner.handle({...req,action:'switchRestart',browser:true,target:{userId:'second',accountId}});
+    assert.equal(browser,true);
+    assert.deepEqual(f.calls,['accountSession/list','account/login/start','accountSession/list']);
+    assert.equal(f.runner.state.status,expected);
+    assert.equal(starts,0);
+    await f.runner.handle({id,action:'restart'});
+    assert.equal(starts,Number(expected==='prepared'));
   }
 });
