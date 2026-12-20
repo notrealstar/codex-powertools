@@ -6,6 +6,7 @@ import { parseArgs, promisify } from 'node:util';
 import { createAntigravityBridge } from './antigravity-cdp.mjs';
 import { createSidebarMounter } from './mount-sidebar.mjs';
 import {
+  confirmWindowsRestart,
   createWindowsProcessQueryClient,
   describeWindowsTarget,
   discoverWindowsCodexTarget,
@@ -164,15 +165,29 @@ export async function runDaemon(options = {}) {
     : listCodexProcesses(macAppPath);
 
   const antigravity = createAntigravityBridge(options.home);
-  let attachedPid;
-  const restartApp = isWin ? async () => {
+  let attachedPid, approvedPid;
+  const accountLog = stage => log('[account] ' + stage);
+  const confirmRestart = isWin ? async (from,to) => {
     const pid = attachedPid;
+    approvedPid = null;
+    if (!pid || !await confirmWindowsRestart(from,to) || pid !== attachedPid) return false;
+    approvedPid = pid;
+    return true;
+  } : undefined;
+  const restartApp = isWin ? async () => {
+    const pid = approvedPid;
+    approvedPid = null;
+    if (!pid || pid !== attachedPid) return false;
     // The Windows package also starts a windowless helper without a port.
     const attached = (await listProcesses()).filter(proc => proc.hasCdp);
     if (!winTarget || !pid || attached.length !== 1 || attached[0].pid !== pid) return false;
-    return relaunchWindowsCodexProcess(pid, winTarget, cdpPort, {gracefulOnly:true, graceTimeoutMs:12000});
+    return relaunchWindowsCodexProcess(pid, winTarget, cdpPort, {
+      graceTimeoutMs:6000, accountLog,
+      verifyForce:async () => (await listWindowsCodexProcesses(winTarget)).some(p =>
+        p.pid===pid && p.hasCdp && p.executablePath===attached[0].executablePath && p.cdpPort===attached[0].cdpPort)
+    });
   } : undefined;
-  const mountOnce = await createSidebarMounter({ restartApp, antigravity, home: options.home, app: macAppPath ?? options.app, watch: true, cache: true, updates: options.updates });
+  const mountOnce = await createSidebarMounter({ confirmRestart, accountLog, restartApp, antigravity, home: options.home, app: macAppPath ?? options.app, watch: true, cache: true, updates: options.updates });
   mountOnce.warmup();
   const state = {
     ignoredPids: new Set(),

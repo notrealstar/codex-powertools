@@ -51,7 +51,7 @@ export function installAccountPanel(view, i18n, quota, close, enabled, showStatu
     requestedAt=Date.now();
     pending=crypto.randomUUID();
     switching={...choice,from:a,thread:thread()};
-    request={id:pending,action:'switchRestart',userId:a.userId,accountId:a.accountId,
+    request={id:pending,action:'switchRestart',fromLabel:choice.fromLabel,toLabel:choice.toLabel,userId:a.userId,accountId:a.accountId,
       expectedCli:choice.expectedCli,target:choice.target,native:choice.native};
     confirm=false;
     status='checking';
@@ -162,7 +162,10 @@ export function installAccountPanel(view, i18n, quota, close, enabled, showStatu
         status=result.status;
       } else if (running() || !matches(a,switching.from) || thread()!==switching.thread) {
         status='busy';
-        request=null;
+        const cancel={id:pending,action:'cancel'};
+        switching=pending=request=null;
+        render();
+        return cancel;
       } else if (result?.id===pending && result.status==='prepared' && matches(result.after,switching.target)) {
         const expires=Date.now()+86400000;
         try {
@@ -175,7 +178,7 @@ export function installAccountPanel(view, i18n, quota, close, enabled, showStatu
         } catch { status='storage'; }
       } else if (result?.id===pending) status=result.status;
       else if (Date.now()-requestedAt>30000) status='failed';
-      if (!['checking','starting','restarting'].includes(status)) {
+      if (!['checking','starting','confirmRestart','restarting'].includes(status)) {
         switching=pending=request=null;
         render();
         return;

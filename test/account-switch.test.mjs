@@ -201,7 +201,7 @@ test('native selection requires an existing login and verifies the new selection
 test('a saved CLI login needs a fresh restart request and cannot restart twice', async()=>{
   let count=0;
   const runner=createAccountSwitch('shared',{
-    binary:'fake',restartApp:async()=>{count++;return true;},
+    binary:'fake',confirmRestart:async()=>true,restartApp:async()=>{count++;return true;},
     connect:()=>({init(){},close(){},rpc(method){
       assert.equal(method,'accountSession/list');
       return {activeSessionId:'s',sessions:[{sessionId:'s',isActive:true,userId:'second',selectedWorkspaceAccountId:'local'}]};
@@ -226,4 +226,30 @@ test('account restart never forces a tray process to exit',async()=>{
   });
   assert.equal(ok,false);
   assert.deepEqual(calls,[['/PID','42']]);
+});
+
+test('cancel in Windows leaves login and app untouched',async()=>{
+  const calls=[];
+  const runner=createAccountSwitch('shared',{
+    binary:'fake',confirmRestart:async()=>false,restartApp:()=>calls.push('restart'),
+    connect:()=>calls.push('connect')
+  });
+  await runner.handle({...req,action:'switchRestart',target:{userId:'second',accountId:'local'}});
+  assert.equal(runner.state.status,'cancelled');
+  assert.deepEqual(calls,[]);
+});
+
+test('restart rechecks stuck PID, never kills the process tree and waits before launch',async()=>{
+  const {relaunchWindowsCodexProcess}=await import('../desktop/win32.mjs');
+  for(const same of [false,true]) {
+    let alive=true;
+    const calls=[];
+    const ok=await relaunchWindowsCodexProcess(42,{},'0',{
+      verifyForce:async()=>same,graceTimeoutMs:0,isAliveImpl:()=>alive,
+      execFileImpl:async(cmd,args)=>{calls.push(args); if(args.includes('/F')) alive=false;},
+      delayImpl:async()=>{},launchImpl:()=>{assert.equal(alive,false);calls.push('launch');}
+    });
+    assert.equal(ok,same);
+    assert.deepEqual(calls,same?[['/PID','42'],['/PID','42','/F'],'launch']:[['/PID','42']]);
+  }
 });

@@ -439,7 +439,7 @@ export function installDirectory(view, i18n, quota, initial, navigate, panel) {
     const label = desktop ? tr('Вход в приложении · ','Desktop sign-in · ','应用登录 · ') + target.label : target ? (native ? tr('Сменить вход CLI · ','Switch CLI · ','切换至 ') :
       tr('Вход в CLI · ','CLI sign-in · ','浏览器登录 · ')) + target.label : null;
     view.querySelector('#account-login').dataset.mismatch = String(mismatch);
-    panel?.choose({quick:!!target && available(target),expectedCli:ids(cli),target:ids(target),native:!!native,desktop,label});
+    panel?.choose({fromLabel:current?.label,toLabel:target?.label,quick:!!target && available(target),expectedCli:ids(cli),target:ids(target),native:!!native,desktop,label});
     if (mismatch) {
       const note=node(root,'div','notice');
       const text=node(note,'div','grow');

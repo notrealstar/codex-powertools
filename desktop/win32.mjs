@@ -230,6 +230,50 @@ async function runPowerShell(script, envPatch = {}, timeout = 15000) {
   return stdout;
 }
 
+
+export async function confirmWindowsRestart(from,to,invoke=runPowerShell) {
+  const label = value => String(value || '…').replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,' ').slice(0,64);
+  const answer=await invoke(`
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName PresentationFramework
+[xml]$markup=@"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ Title="Codex Powertools" Width="465" SizeToContent="Height" ResizeMode="NoResize"
+ WindowStartupLocation="CenterScreen" Background="#15161A" Foreground="White" Topmost="True" FontFamily="Segoe UI">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Foreground" Value="White"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border Background="{TemplateBinding Background}" CornerRadius="16" Padding="16,8">
+     <ContentPresenter HorizontalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="0.82"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+ </Window.Resources>
+ <StackPanel Margin="24">
+  <TextBlock FontSize="18" FontWeight="SemiBold" Text="Сменить аккаунт"/>
+  <TextBlock Name="Profiles" Margin="0,14,0,10" TextWrapping="Wrap" FontSize="14" FontWeight="SemiBold"/>
+  <TextBlock TextWrapping="Wrap" LineHeight="19" Foreground="#C3C6CE" Text="Сохраните работу. ChatGPT полностью закроется, при необходимости принудительно. Несохранённые изменения могут пропасть."/>
+  <TextBlock Margin="0,10,0,20" TextWrapping="Wrap" LineHeight="19" Foreground="#C3C6CE" Text="После запуска проверим вход и попробуем открыть этот локальный чат. Если профиль не сменится, потребуется вход через меню ChatGPT."/>
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+   <Button Name="Back" IsCancel="True" Background="#303136" Content="Отмена" Margin="0,0,10,0"/>
+   <Button Name="Go" Background="#2867DC" FontWeight="SemiBold" Content="Подтвердить переключение"/>
+  </StackPanel>
+ </StackPanel>
+</Window>
+"@
+$dialog=[Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $markup))
+$dialog.FindName('Profiles').Text=$env:PT_FROM+'   →   '+$env:PT_TO
+$dialog.FindName('Go').Add_Click({$dialog.DialogResult=$true})
+if ($dialog.ShowDialog() -eq $true) { 'approved' }
+`,{PT_FROM:label(from),PT_TO:label(to)},120000);
+  return answer.trim()==='approved';
+}
+
 const MSIX_DISCOVERY_SCRIPT = `
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'SilentlyContinue'
@@ -648,7 +692,8 @@ export async function relaunchWindowsCodexProcess(pid, targetOrSpec, port = '0',
   //    and apps that hide to system tray on close will ignore WM_CLOSE.
   let gracefulSent = false;
   try {
-    await execFileImpl('taskkill.exe', ['/PID', String(pid)], { windowsHide: true });
+    options.accountLog?.('close-request');
+    await execFileImpl('taskkill.exe', ['/PID', String(pid)], { windowsHide: true, timeout:5000 });
     gracefulSent = true;
   } catch {
     gracefulSent = false;
@@ -664,9 +709,21 @@ export async function relaunchWindowsCodexProcess(pid, targetOrSpec, port = '0',
 
   if (options.gracefulOnly && isAliveImpl(pid)) return false;
 
+  // Account changes only target the confirmed application, never a terminal or child process tree.
+  if (options.verifyForce && isAliveImpl(pid)) {
+    if (!await options.verifyForce()) return false;
+    options.accountLog?.('close-tray-process');
+    try {
+      await execFileImpl('taskkill.exe', ['/PID', String(pid), '/F'], { windowsHide:true, timeout:5000 });
+    } catch { if (isAliveImpl(pid)) return false; }
+    const deadline = Date.now() + forceTimeoutMs;
+    while (isAliveImpl(pid) && Date.now() < deadline) await delayImpl(150);
+    if (isAliveImpl(pid)) return false;
+  }
+
   // 2. If still running (no window yet, or close-to-tray ignored WM_CLOSE),
   //    force-terminate the process tree so Electron helpers release profile locks.
-  if (isAliveImpl(pid)) {
+  if (!options.verifyForce && isAliveImpl(pid)) {
     try {
       await execFileImpl('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
     } catch {
@@ -683,6 +740,7 @@ export async function relaunchWindowsCodexProcess(pid, targetOrSpec, port = '0',
 
   if (isAliveImpl(pid)) return false;
   await delayImpl(500);
+  options.accountLog?.('launch');
   await launchImpl(targetOrSpec, port, options);
   return true;
 }

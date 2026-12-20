@@ -123,10 +123,23 @@ export function createAccountSwitch(home, options = {}) {
     reading?.abort();
     current = controller;
     let timer = setTimeout(() => controller.abort('timeout'), 20000);
-    const set = (status, extra = {}) => { state = {id:req.id,status,...extra}; };
+    const set = (status, extra = {}) => {
+      state = {id:req.id,status,...extra};
+      if (req.action==='switchRestart') options.log?.(status);
+    };
     set('starting');
     let client;
     try {
+      if (req.action==='switchRestart') {
+        if (!options.confirmRestart || !options.restartApp || !req.target?.userId || !req.target.accountId) return set('failed');
+        clearTimeout(timer);
+        set('confirmRestart');
+        const approved=await options.confirmRestart(req.fromLabel,req.toLabel);
+        controller.signal.throwIfAborted();
+        if (!approved) return set('cancelled');
+        set('checking');
+        timer=setTimeout(()=>controller.abort('timeout'),20000);
+      }
       client = (options.connect ?? connect)(home, binary, controller.signal);
       await client.init();
       const before = await readSession(client);
@@ -189,8 +202,10 @@ export function createAccountSwitch(home, options = {}) {
       if (req.action === 'restart' && state?.id === req.id && state.status === 'prepared' && !current) {
         if (Date.now()-state.at > 20000) { state.status='failed'; return; }
         state.status='restarting';
+        options.log?.('restarting');
         return Promise.resolve().then(options.restartApp).catch(()=>false).then(ok=>{
           if (state.id === req.id) state.status = ok ? 'launched' : 'restartFailed';
+          options.log?.(state.status);
         });
       }
       if (state?.status === 'restarting') return;
